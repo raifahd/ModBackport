@@ -14,4 +14,4 @@ The build downloads and checksums Temurin 16.0.2+7 for x86-64 and the official F
 - [Linux x64 JDK checksum recorded by Buildroot](https://lists.buildroot.org/pipermail/buildroot/2021-September/308732.html)
 - [ForgeGradle 5.1.77 coordinates](https://mvnrepository.com/artifact/net.minecraftforge.gradle/ForgeGradle/5.1.77)
 
-The toolchain download, smoke build and transitive dependency lock are awaiting verification. See [PROJECT_STATUS.md](../../PROJECT_STATUS.md).
+The hosted smoke run downloaded the pinned inputs and built the trusted fixture. A full lock of Gradle's transitive dependencies remains open. See [PROJECT_STATUS.md](../../PROJECT_STATUS.md).

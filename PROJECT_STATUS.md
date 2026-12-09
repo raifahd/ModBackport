@@ -84,3 +84,9 @@ Milestone one is in implementation and verification. The public release acceptan
 - Imported the four files from the user's successful GitHub run. The npm lock matches the web manifest and records 143 package entries. The Python lock includes 49 pinned packages and agrees with all direct requirements. The committed OpenAPI snapshot and generated website types come from that run.
 - Updated the web image to use `npm ci` and the Python image to use the resolved constraints. GitHub checks now detect differences in regenerated contracts and installed Python versions. The original ZIP remains local and is excluded from Git and Docker builds.
 - All 17 local unit tests, the npm offline install dry run, compile checks, Compose configuration validation, workflow shell checks, and `git diff --check` passed. Docker image rebuild was blocked by local Docker socket permissions. The lock-backed build still needs a GitHub run after these changes are pushed.
+
+## 2026-12-09 · Hosted build with locked dependencies passed
+
+- The user confirmed a green run after pushing the lockfiles and generated types. The local `main` tracks `origin/main` at `9d937ff`, the dependency lock and OpenAPI commit.
+- Milestone one’s inspection workflow has passed the hosted checks with the saved app dependencies, and the separate trusted Java 16 / Forge 1.17.1 build has passed. A full lock of the Forge fixture’s transitive Gradle dependencies remains outstanding. No uploaded mod was compiled or game-tested.
+- The next development milestone is source analysis against the Forge 1.17.1 target. It will identify source locations and API references that need review before any patching.

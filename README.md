@@ -15,7 +15,7 @@ docker compose up --build --wait
 
 Open [http://localhost:3000](http://localhost:3000), register, and upload a mod JAR from the dashboard. Set `DOCKER_SOCKET` and `DOCKER_SOCKET_GID` to match your installation when using a different Unix socket. The local stack exposes the website on loopback and uses a private development storage bucket. Use `docker compose down` to stop while retaining data.
 
-The complete startup procedure has not yet been verified in the development session. See the current results and blockers in [PROJECT_STATUS.md](PROJECT_STATUS.md).
+The GitHub test run started the stack from a clean checkout and passed the upload, privacy, and desktop and mobile browser checks using the checked-in dependency versions. See [PROJECT_STATUS.md](PROJECT_STATUS.md).
 
 - [Architecture and API contracts](ARCHITECTURE.md)
 - [Development and verification](DEVELOPMENT.md)
