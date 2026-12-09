@@ -113,6 +113,19 @@ jobs:
         if: always()
         run: docker compose down --volumes
 
+  source-analysis:
+    name: Check source file and line findings
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v7.0.1
+        with:
+          persist-credentials: false
+      - name: Compile the analyzer and test it against a position-aware fixture
+        run: |
+          mvn --batch-mode --file services/source-analysis/pom.xml package
+          python3 -m unittest discover -s tests/source_analysis -v
+
   forge:
     name: Build the trusted Java 16 and Forge 1.17.1 test mod
     if: github.event_name == 'workflow_dispatch' && inputs.forge_smoke
@@ -124,3 +137,13 @@ jobs:
           persist-credentials: false
       - name: Verify pinned Forge build inputs and compile the fixture
         run: docker build --progress=plain --platform linux/amd64 -t modbackport-forge-smoke infra/forge
+      - name: Check source analysis with the real Forge target index
+        run: |
+          mvn --batch-mode --file services/source-analysis/pom.xml package
+          docker run --rm --network none \
+            --volume "$PWD/services/source-analysis/target/source-analysis.jar:/source-analysis.jar:ro" \
+            modbackport-forge-smoke sh -ec '
+              java -jar /source-analysis.jar index /smoke/build/analysis-classpath.txt /tmp/types.txt
+              java -jar /source-analysis.jar scan /tmp/types.txt /smoke/src/main/java
+            ' > "$RUNNER_TEMP/source-analysis.json"
+          python3 -c 'import json, sys; report = json.load(open(sys.argv[1])); assert report["parsedFiles"] == 1 and report["findingCount"] == 0, report' "$RUNNER_TEMP/source-analysis.json"

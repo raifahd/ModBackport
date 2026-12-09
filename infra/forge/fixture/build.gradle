@@ -23,3 +23,16 @@ dependencies {
 }
 
 jar.finalizedBy('reobfJar')
+
+// Read the exact development classpath already resolved by the trusted fixture build.
+tasks.register('exportAnalysisClasspath') {
+    def classpath = sourceSets.main.compileClasspath
+    inputs.files(classpath)
+    def output = layout.buildDirectory.file('analysis-classpath.txt')
+    outputs.file(output)
+    doLast {
+        def destination = output.get().asFile
+        destination.parentFile.mkdirs()
+        destination.text = classpath.files.collect { it.absolutePath }.sort().join('\n') + '\n'
+    }
+}

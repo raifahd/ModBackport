@@ -61,8 +61,8 @@ npm --prefix apps/web run contracts
 The web image uses `npm ci` with `apps/web/package-lock.json`. The Python image installs `services/api/requirements.txt` with the versions pinned in `services/api/requirements.lock`. When updating dependencies, refresh the corresponding lockfile and run the full checks.
 
 
-## Later milestones
+## Source analysis and backport milestones
 
-1. **Source and API analysis.** Accept source in a private workspace, resolve licence and dependency evidence, and compare ASM and JavaParser findings against the target API index.
+1. **Source and API analysis.** The [local source analyzer](services/source-analysis/README.md) checks explicitly named Java types using an index from the trusted Forge classpath. Remaining work includes private source intake, licence and dependency evidence, and method and field analysis.
 2. **Reviewed patches and builds.** Produce source diffs with evidence, require review and compile in a disposable Java 16 ForgeGradle worker. Gate backports on an existing official release check and a recorded licence review.
 3. **Runtime verification.** Run applicable isolated server and client smoke tests against built artefacts and record explicit outcomes. Evaluate experimental decompilation separately after licence and security review.

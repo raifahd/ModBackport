@@ -76,3 +76,8 @@ Later milestones use ASM for bytecode references and JavaParser for source, with
 The development stack uses a standalone PostgreSQL outbox dispatcher and a separate Celery process. Delivery includes the expected attempt number. The dispatcher recovers expired leases and republishes old, unclaimed dispatches. Upload deletion revokes access in PostgreSQL immediately. The dispatcher removes the private object and cascades job, report and event deletion. Structural archive validation happens in the sandbox after intake validates the JAR extension, ZIP signature and byte limit. Invalid ZIPs that reach a worker receive a terminal failure and a diagnostic event.
 
 The JSON report types live in `packages/contracts/modcontracts/report.py`. The frontend consumes `apps/web/lib/generated.ts` and sends requests through a same-origin Next.js route handler that forwards a fixed set of API paths. See [Development](DEVELOPMENT.md) for OpenAPI export and regeneration.
+
+
+## Source analysis
+
+The standalone analyzer uses ASM to read type names from the trusted Forge fixture’s compile classpath and JavaParser to find named type references in local Java source. It uses Forge 37.1.1 with official 1.17.1 names and rejects input classpaths that lack the expected development archive or key target classes. The scanner returns JSON with file, line, column and symbol for each missing type. Generated indexes stay outside the public upload path. Public source intake, full symbol resolution, class members and dependency analysis are pending. [Source analyzer usage and limits](services/source-analysis/README.md)

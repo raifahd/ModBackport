@@ -21,3 +21,4 @@ The GitHub test run started the stack from a clean checkout and passed the uploa
 - [Development and verification](DEVELOPMENT.md)
 - [Security and privacy](SECURITY.md)
 - [Forge smoke fixture](infra/forge/README.md)
+- [Local source analyzer](services/source-analysis/README.md)

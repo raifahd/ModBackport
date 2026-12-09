@@ -25,3 +25,8 @@ Compose starts a dedicated local launcher that has Docker control and no network
 The launcher is a trusted Docker control-plane component. For a hosted deployment, operate it against a dedicated worker daemon that has no unrelated workloads and verify the parser container's isolation before accepting public uploads. The development MinIO credential has local administrative privileges. Configure scoped credentials for hosted storage. The API groups IP-based limits by the connected peer. Behind the development proxy this is an aggregate limit, and login and upload also have per-account limits. An internet deployment needs a rate-limiting ingress with trusted client addressing.
 
 The worker skips nested JAR contents. Startup and integration claims require a Compose run with a reachable Docker daemon. [Project status](PROJECT_STATUS.md)
+
+
+## Local source analysis
+
+The command-line scanner reads an authorized local source directory without invoking its build files or following symbolic links. It caps Java file count, size, and report output. Generate the index from the trusted Forge fixture’s classpath. The scanner currently runs outside public upload handling. A future hosted source worker must receive its source and trusted index read-only in a disposable sandbox with the same isolation and limits as the JAR parser.

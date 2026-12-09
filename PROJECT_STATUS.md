@@ -90,3 +90,10 @@ Milestone one is in implementation and verification. The public release acceptan
 - The user confirmed a green run after pushing the lockfiles and generated types. The local `main` tracks `origin/main` at `9d937ff`, the dependency lock and OpenAPI commit.
 - Milestone one’s inspection workflow has passed the hosted checks with the saved app dependencies, and the separate trusted Java 16 / Forge 1.17.1 build has passed. A full lock of the Forge fixture’s transitive Gradle dependencies remains outstanding. No uploaded mod was compiled or game-tested.
 - The next development milestone is source analysis against the Forge 1.17.1 target. It will identify source locations and API references that need review before any patching.
+
+## 2026-12-09 · Milestone two source analysis started
+
+- Added a standalone Java analyzer under `services/source-analysis`. ASM records type names from the trusted Forge 1.17.1 development classpath. JavaParser reports missing explicit Minecraft and Forge type names with source file, line and column. Malformed files are reported separately. The dashboard does not yet accept source uploads.
+- Extended the trusted Forge fixture to export its exact compile classpath. GitHub now runs synthetic source analysis tests on ordinary pushes and checks the real Forge index when the optional Forge job is selected.
+- Compiled with `javac --release 16` on the local JDK using matching cached JavaParser, ASM and Gson versions. Both source analysis fixture tests and all 17 inspection unit tests passed. Maven packaging is pending a CI run because Maven is unavailable locally and the updated Docker smoke build returned socket permission denied.
+- Source analysis covers named types. Method and field analysis, private source intake, and compilation or gameplay testing of uploaded mods remain pending.
