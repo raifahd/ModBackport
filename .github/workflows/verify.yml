@@ -14,6 +14,10 @@ on:
 permissions:
   contents: read
 
+concurrency:
+  group: ${{ github.workflow }}-${{ github.event_name }}-${{ github.ref }}
+  cancel-in-progress: true
+
 jobs:
   inspection:
     name: Upload, inspect and read a private report
@@ -23,6 +27,7 @@ jobs:
       COMPOSE_PROJECT_NAME: modbackport-test
       COMPOSE_FILE: compose.yaml:infra/compose/test.yaml
       JAR_TEST_FIXTURE: /tmp/modbackport-ci-test.jar
+      PLAYWRIGHT_IMAGE: mcr.microsoft.com/playwright:v1.56.1-noble
     steps:
       - uses: actions/checkout@v7.0.1
         with:
@@ -53,6 +58,7 @@ jobs:
           docker compose --profile test run --rm integration
           docker compose --profile test run --rm --entrypoint python integration -m unittest discover -s /tests/unit -p check_modrinth.py -v
       - name: Install website test dependencies
+        timeout-minutes: 5
         working-directory: apps/web
         run: |
           if test -f package-lock.json; then
@@ -60,7 +66,6 @@ jobs:
           else
             npm install
           fi
-          npx playwright install --with-deps chromium
       - name: Check website types and verify regenerated API types
         run: |
           npm --prefix apps/web run typecheck
@@ -70,8 +75,17 @@ jobs:
           mkdir -p "${RUNNER_TEMP}/modbackport-dependencies"
           docker compose exec -T api python -m pip freeze --local > "${RUNNER_TEMP}/modbackport-dependencies/python-resolved.txt"
           cp apps/web/package-lock.json "${RUNNER_TEMP}/modbackport-dependencies/package-lock.json"
+      - name: Pull the prebuilt browser test image
+        timeout-minutes: 5
+        run: docker pull "$PLAYWRIGHT_IMAGE"
       - name: Verify the website in desktop and mobile browsers
-        run: npm --prefix apps/web run test:e2e
+        timeout-minutes: 5
+        run: |
+          docker run --rm --init --network host --shm-size 1g \
+            --user "$(id -u):$(id -g)" --env HOME=/tmp --env CI=true \
+            --env JAR_TEST_FIXTURE --volume "$JAR_TEST_FIXTURE:$JAR_TEST_FIXTURE:ro" \
+            --volume "$GITHUB_WORKSPACE:/workspace" --workdir /workspace/apps/web \
+            "$PLAYWRIGHT_IMAGE" npm run test:e2e
       - name: Save generated types and resolved dependencies
         if: success()
         uses: actions/upload-artifact@v7

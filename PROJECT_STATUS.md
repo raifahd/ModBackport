@@ -62,3 +62,9 @@ Milestone one is in implementation and verification. The public release acceptan
 - Added `.github/workflows/verify.yml` to run the parser tests, real Compose API checks, mock Modrinth tests, desktop and mobile browser tests, and generated contract checks on GitHub. The workflow includes a separately selectable trusted Forge 1.17.1 fixture build and attaches resolved dependency lists from passing runs.
 - Parsed the workflow YAML, checked every workflow shell step with `bash -n`, validated the test Compose configuration and ran `git diff --check`. All passed. The 17 local unit tests passed again.
 - The new workflow is local. The first hosted run is pending publication of the workflow. Local Docker access is still denied, and hosted checks and the Forge fixture are still unverified.
+
+## 2026-12-09 · Browser setup recovery
+
+- The user observed the first GitHub run reach browser setup and stop showing progress after the Chromium download reached 100%.
+- Updated `.github/workflows/verify.yml` to run desktop and mobile tests in the prebuilt Playwright 1.56.1 image, which includes the browser and its system libraries. Dependency installation, image pull, and the browser test now have separate five-minute limits. A newer push cancels an older run of the same workflow on the branch.
+- Workflow YAML parsing, shell syntax checks, the Playwright package/image version comparison, and `git diff --check` passed. The replacement workflow has not run on GitHub yet.
