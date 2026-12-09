@@ -1,15 +1,18 @@
 import json
+from typing import Annotated, Literal
 from urllib.parse import urlsplit
 from uuid import UUID
 
 import httpx
-from fastapi import APIRouter, Path, Request
+from fastapi import APIRouter, Depends, Path, Request
+from pydantic import BaseModel, Field, ValidationError
+from starlette.concurrency import run_in_threadpool
 
 from modcontracts.report import Download, Lookup, Version
 from modcontracts.source_report import DependencyLookup, RangeMatch, SourceCompatibilityReport
 from processor.candidate_builder import MOD_ID
 from processor.version_ranges import includes_version
-from .auth import Owner, rate_limit, remote
+from .auth import Owner, origin, rate_limit, remote
 from .config import MODRINTH_BASE, MODRINTH_USER_AGENT
 from .db import Session, now
 from .errors import ApiError
@@ -26,8 +29,8 @@ class UpstreamError(Exception):
         self.retry_after = retry_after
 
 
-def fetch(client: httpx.Client, path: str, params: dict[str, str] | None = None):
-    with client.stream("GET", path, params=params) as response:
+def fetch(client: httpx.Client, path: str, params: dict[str, str] | None = None, *, body: dict | None = None):
+    with client.stream("POST" if body is not None else "GET", path, params=params, json=body) as response:
         if response.status_code == 404:
             return None
         if response.status_code == 429:
@@ -51,6 +54,73 @@ def project_id(value: str) -> str:
     if not isinstance(value, str) or not PROJECT.fullmatch(value):
         raise TypeError("invalid_project_id")
     return value
+
+
+class PackHashes(BaseModel):
+    hashes: list[Annotated[str, Field(pattern=r"^[a-f0-9]{128}$")]] = Field(min_length=1, max_length=64)
+
+
+class PackFileLookup(BaseModel):
+    status: Literal["found", "not_found_on_modrinth", "identity_unknown"]
+    version: str | None = None
+    channel: Literal["release", "beta", "alpha"] | None = None
+    url: str | None = None
+
+
+def lookup_pack_files(hashes: list[str], *, transport: httpx.BaseTransport | None = None) -> dict[str, PackFileLookup]:
+    body = {"hashes": list(dict.fromkeys(hashes)), "algorithm": "sha512"}
+    with httpx.Client(
+        base_url=MODRINTH_BASE.rstrip("/") + "/", headers={"User-Agent": MODRINTH_USER_AGENT}, timeout=5, transport=transport,
+    ) as client:
+        identities = fetch(client, "version_files", body=body)
+        targets = fetch(client, "version_files/update", body={**body, "loaders": ["forge"], "game_versions": ["1.17.1"]})
+    if not isinstance(identities, dict) or not isinstance(targets, dict):
+        raise TypeError("invalid_bulk_response")
+    results = {}
+    for digest in body["hashes"]:
+        original = identities.get(digest)
+        if original is None:
+            results[digest] = PackFileLookup(status="identity_unknown")
+            continue
+        identity = project_id(original["project_id"])
+        target = targets.get(digest)
+        if target is None:
+            results[digest] = PackFileLookup(status="not_found_on_modrinth")
+            continue
+        if (
+            target["project_id"] != identity or not isinstance(target["loaders"], list) or "forge" not in target["loaders"]
+            or not isinstance(target["game_versions"], list) or "1.17.1" not in target["game_versions"]
+        ):
+            raise TypeError("invalid_bulk_target")
+        version = project_id(target["id"])
+        results[digest] = PackFileLookup(
+            status="found", version=target["version_number"][:255], channel=target["version_type"],
+            url=f"https://modrinth.com/mod/{identity}/version/{version}",
+        )
+    return results
+
+
+@router.post("/modrinth/modpack-files", dependencies=[Depends(origin)], openapi_extra={
+    "requestBody": {"required": True, "content": {"application/json": {"schema": PackHashes.model_json_schema()}}},
+})
+async def modpack_files(request: Request, owner: Owner) -> dict[str, PackFileLookup]:
+    await run_in_threadpool(rate_limit, "modpack-lookup", str(owner.id), 12)
+    data = bytearray()
+    async for block in request.stream():
+        if len(data) + len(block) > 10 * 1024:
+            raise ApiError(413, "modpack_lookup_too_large", "Check up to 64 mod files per request.")
+        data.extend(block)
+    try:
+        query = PackHashes.model_validate_json(data)
+    except ValidationError:
+        raise ApiError(422, "invalid_modpack_hashes", "Provide up to 64 SHA-512 file hashes.") from None
+    try:
+        return await run_in_threadpool(lookup_pack_files, query.hashes)
+    except UpstreamError as error:
+        headers = {"Retry-After": str(error.retry_after)} if error.retry_after is not None else None
+        raise ApiError(503, error.reason, "Modrinth could not complete this check.", headers) from None
+    except (httpx.HTTPError, ValueError, TypeError, KeyError, AttributeError, RecursionError):
+        raise ApiError(503, "upstream_error", "Modrinth could not complete this check.") from None
 
 
 def lookup(project: str | None = None, sha512: str | None = None, *, transport: httpx.BaseTransport | None = None) -> Lookup:

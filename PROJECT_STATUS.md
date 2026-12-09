@@ -236,3 +236,9 @@ Milestone one is in implementation and verification. The public release acceptan
 - Ported the damage calls in the private FAUNA Engine and Book of Dragons worktrees. A Java 16 probe verified FAUNA's bundled damage categories, part resistance and immunity. The 1.17.1 compatibility layer models the bundled damage categories in code. Custom damage-type tags from modern data packs still need a separate port.
 - Adapted the genetics resource-pack loader to the Forge 37.1.1 API. A second Java 16 probe opened a directory pack, a ZIP pack and the built-in genetics pack.
 - The isolated compile of 1,109 FAUNA files still reached 100 errors. The reported diagnostics no longer include the newer damage types, explosion enum or resource-pack supplier types. Biome and registry holders, vibrations and client rendering remain blockers. Neither mod has a candidate JAR or a game-test result.
+
+## 2026-12-09 · Modpack release finder
+
+- Added **Check a Modrinth modpack** to the dashboard. It reads the index of an `.mrpack` in the browser and checks up to 384 indexed mod JARs. Results identify listed Forge 1.17.1 versions, recognized mods with no listed target version, unidentified hashes, and entries requiring separate review. Only file hashes are sent for release lookup.
+- Modrinth bulk lookups use batches of up to 64 hashes. The API checks authentication, request origin and size. Desktop and mobile Chromium verified the end-to-end flow against a deterministic Modrinth service. The live Modrinth bulk endpoint returned a Forge 1.17.1 version for a public JEI file.
+- Passed 34 worker unit tests, four Modrinth tests, the live API authorization and limits test, TypeScript, and the Webpack production build. CurseForge pack import, dependency solving, target pack export and runtime verification remain open.

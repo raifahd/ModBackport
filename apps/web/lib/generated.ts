@@ -226,6 +226,23 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/v1/modrinth/modpack-files": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** Modpack Files */
+        post: operations["modpack_files_v1_modrinth_modpack_files_post"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/v1/modrinth/projects/{project}": {
         parameters: {
             query?: never;
@@ -602,6 +619,20 @@ export interface components {
             version: string | null;
             /** Name */
             name: string | null;
+        };
+        /** PackFileLookup */
+        PackFileLookup: {
+            /**
+             * Status
+             * @enum {string}
+             */
+            status: "found" | "not_found_on_modrinth" | "identity_unknown";
+            /** Version */
+            version?: string | null;
+            /** Channel */
+            channel?: ("release" | "beta" | "alpha") | null;
+            /** Url */
+            url?: string | null;
         };
         /** RecoveredSource */
         RecoveredSource: {
@@ -1203,6 +1234,35 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    modpack_files_v1_modrinth_modpack_files_post: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": {
+                    /** Hashes */
+                    hashes: string[];
+                };
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": {
+                        [key: string]: components["schemas"]["PackFileLookup"];
+                    };
                 };
             };
         };

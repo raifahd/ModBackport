@@ -1,13 +1,14 @@
+import json
 import unittest
 
 import httpx
 
 from mock_modrinth import response
-from modbackport.modrinth import lookup
+from modbackport.modrinth import lookup, lookup_pack_files
 
 
 def handle(request: httpx.Request) -> httpx.Response:
-    status, payload, headers = response(request.url.raw_path.decode())
+    status, payload, headers = response(request.url.raw_path.decode(), json.loads(request.content) if request.content else None)
     return httpx.Response(status, json=payload, headers=headers)
 
 
@@ -32,6 +33,14 @@ class ModrinthTests(unittest.TestCase):
         self.assertEqual(lookup(sha512="a" * 128, transport=self.transport).match_method, "file_hash")
         self.assertEqual(lookup(sha512="b" * 128, transport=self.transport).reason, "hash_not_found")
         self.assertEqual(lookup(transport=self.transport).reason, "project_not_specified")
+
+    def test_pack_checks_identify_unknown_mods_and_missing_releases(self):
+        a, b, c = (letter * 128 for letter in "abc")
+        result = lookup_pack_files([a, b, c, a], transport=self.transport)
+        self.assertEqual({digest: item.status for digest, item in result.items()}, {
+            a: "found", b: "not_found_on_modrinth", c: "identity_unknown",
+        })
+        self.assertEqual(result[a].url, "https://modrinth.com/mod/testmod/version/release17")
 
 
 if __name__ == "__main__":

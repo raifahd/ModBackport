@@ -11,10 +11,11 @@
     "contracts": "openapi-typescript ../../packages/contracts/openapi.json -o lib/generated.ts"
   },
   "dependencies": {
+    "clsx": "2.1.1",
+    "fflate": "0.8.2",
     "next": "16.4.6",
     "react": "19.2.8",
     "react-dom": "19.2.8",
-    "clsx": "2.1.1",
     "tailwind-merge": "3.7.0"
   },
   "devDependencies": {

@@ -14,8 +14,17 @@ VERSIONS = [
 ]
 
 
-def response(path: str) -> tuple[int, object, dict[str, str]]:
+def response(path: str, body: dict | None = None) -> tuple[int, object, dict[str, str]]:
     parsed = urlsplit(path)
+    if parsed.path in {"/v2/version_files", "/v2/version_files/update"}:
+        if body is None or body.get("algorithm") != "sha512":
+            return 400, {}, {}
+        hashes = body["hashes"]
+        if parsed.path.endswith("/update"):
+            if body.get("loaders") != ["forge"] or body.get("game_versions") != ["1.17.1"]:
+                return 400, {}, {}
+            return 200, {digest: VERSIONS[-1] for digest in hashes if digest == "a" * 128}, {}
+        return 200, {digest: {"project_id": "testmod"} for digest in hashes if digest in ("a" * 128, "b" * 128)}, {}
     if parsed.path == "/v2/project/testmod":
         return 200, PROJECT, {}
     if parsed.path == "/v2/project/testmod/version":
@@ -55,7 +64,13 @@ def response(path: str) -> tuple[int, object, dict[str, str]]:
 
 class Handler(BaseHTTPRequestHandler):
     def do_GET(self):
-        code, payload, headers = response(self.path)
+        self.respond(*response(self.path))
+
+    def do_POST(self):
+        body = json.loads(self.rfile.read(int(self.headers["Content-Length"])))
+        self.respond(*response(self.path, body))
+
+    def respond(self, code, payload, headers):
         self.send_response(code)
         for name, value in headers.items():
             self.send_header(name, value)

@@ -87,6 +87,19 @@ class Workflow(unittest.TestCase):
         self.assertEqual(owner.delete(f"uploads/{upload_id}").status_code, 202)
         self.assertEqual(owner.get(f"inspections/{job_id}/report").status_code, 404)
 
+    def test_modpack_lookup_requires_an_account_and_same_origin(self):
+        client = self.client()
+        path = "modrinth/modpack-files"
+        digest = "a" * 128
+        self.assertEqual(client.post(path, json={"hashes": [digest]}).status_code, 401)
+        self.register(client)
+        self.assertEqual(client.post(path, json={"hashes": [digest]}, headers={"Origin": "https://other.example"}).status_code, 403)
+        self.assertEqual(client.post(path, json={"hashes": ["bad"]}).status_code, 422)
+        self.assertEqual(client.post(path, content=b" " * 11000).status_code, 413)
+        checked = client.post(path, json={"hashes": [digest]})
+        self.assertEqual(checked.status_code, 200, checked.text)
+        self.assertEqual(checked.json()[digest]["status"], "found")
+
     def test_report_explains_newer_forge_target_blockers(self):
         client = self.client()
         self.register(client)

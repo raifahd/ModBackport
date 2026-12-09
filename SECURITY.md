@@ -46,6 +46,8 @@ Only the signed-in owner can record a game-test result for a completed candidate
 
 Only the source report owner can check a dependency recorded on that report. Modrinth receives the selected public project identifier and the fixed target filters. The private dependency ID, ranges and source contents stay within ModBackport. The check returns release links without retrieving or installing dependency JARs.
 
+The pack checker reads only the bounded Modrinth index in the user's browser. Choosing to check releases sends SHA-512 hashes to the API and Modrinth. Pack names, paths, files and manifest download URLs stay in the browser. The API checks the session and request origin, rate-limits the account and bounds each request and upstream response.
+
 ## Local source recovery
 
 An explicit author or licence approval is required before running the local recovery command. The trusted image pins the decompiler by SHA-256. A disposable networkless container checks the input archive, stages only class files for the decompiler and returns a bounded ZIP of Java and selected review metadata. Uploaded classes are data for the decompiler. The host command creates a private file and refuses to overwrite an existing output. The local private workspace is excluded from Git and Docker build contexts.

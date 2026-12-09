@@ -572,6 +572,54 @@
         }
       }
     },
+    "/v1/modrinth/modpack-files": {
+      "post": {
+        "summary": "Modpack Files",
+        "operationId": "modpack_files_v1_modrinth_modpack_files_post",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "properties": {
+                  "hashes": {
+                    "items": {
+                      "type": "string",
+                      "pattern": "^[a-f0-9]{128}$"
+                    },
+                    "type": "array",
+                    "maxItems": 64,
+                    "minItems": 1,
+                    "title": "Hashes"
+                  }
+                },
+                "type": "object",
+                "required": [
+                  "hashes"
+                ],
+                "title": "PackHashes"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "additionalProperties": {
+                    "$ref": "#/components/schemas/PackFileLookup"
+                  },
+                  "type": "object",
+                  "title": "Response Modpack Files V1 Modrinth Modpack Files Post"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
     "/v1/modrinth/projects/{project}": {
       "get": {
         "summary": "Public Lookup",
@@ -1593,6 +1641,62 @@
           "name"
         ],
         "title": "Mod"
+      },
+      "PackFileLookup": {
+        "properties": {
+          "status": {
+            "type": "string",
+            "enum": [
+              "found",
+              "not_found_on_modrinth",
+              "identity_unknown"
+            ],
+            "title": "Status"
+          },
+          "version": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Version"
+          },
+          "channel": {
+            "anyOf": [
+              {
+                "type": "string",
+                "enum": [
+                  "release",
+                  "beta",
+                  "alpha"
+                ]
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Channel"
+          },
+          "url": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Url"
+          }
+        },
+        "type": "object",
+        "required": [
+          "status"
+        ],
+        "title": "PackFileLookup"
       },
       "RecoveredSource": {
         "properties": {

@@ -5,6 +5,7 @@ import { useCallback, useEffect, useState } from "react";
 import { Button, buttonClass } from "@/components/ui/button";
 import { api, ApiError, message, type Job, type JobEvent, type JobPage, type Report } from "@/lib/api";
 import { ReportView } from "./report";
+import { ModpackCheck } from "./modpack-check";
 import { SourceReportView } from "./source-report";
 import { UploadForm } from "./upload-form";
 
@@ -53,6 +54,7 @@ export function Dashboard({ sourceAnalysisEnabled, sourceCompileEnabled, sourceB
   if (!history) return error ? <div className="stack"><p role="alert" className="alert">{error}</p><div><Button onClick={refresh}>Try again</Button></div></div> : <p role="status" className="muted">Loading your inspections…</p>;
   return <div className="dashboard">
     <aside className="stack">
+      <ModpackCheck />
       <UploadForm sourceAnalysisEnabled={sourceAnalysisEnabled} sourceCompileEnabled={sourceCompileEnabled} sourceBuildEnabled={sourceBuildEnabled} sourceRecoveryEnabled={sourceRecoveryEnabled} onCreate={openInspection} />
       <section className="panel">
         <h2>Inspection history</h2>
