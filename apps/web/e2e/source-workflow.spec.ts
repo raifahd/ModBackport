@@ -90,3 +90,25 @@ test("compare listed dependency releases with the source requirement", async ({ 
   await expect(page.getByText("Version range needs review")).toBeVisible();
   await expect(page.getByRole("link", { name: "2.5", exact: true })).toHaveCount(0);
 });
+
+test("inspect an approved JAR and download its private source ZIP", async ({ page }) => {
+  test.skip(!fixtures || process.env.SOURCE_RECOVERY_ENABLED !== "true", "requires optional source recovery");
+  await page.goto("/register");
+  await page.getByLabel("Email address").fill(`${randomUUID()}@example.com`);
+  await page.getByLabel("Password").fill("a long browser test passphrase");
+  await page.getByRole("button", { name: "Create account" }).click();
+
+  await page.getByLabel("Mod JAR").setInputFiles(`${fixtures}/recovery.jar`);
+  await page.getByLabel("Modrinth project", { exact: false }).fill("other");
+  await page.getByLabel(/I have permission to recover source/).check();
+  await page.getByRole("button", { name: "Inspect and recover source" }).click();
+
+  const link = page.getByRole("link", { name: "Download recovered source ZIP" });
+  await expect(link).toBeVisible({ timeout: 65_000 });
+  const downloadReady = page.waitForEvent("download");
+  await link.click();
+  const download = await downloadReady;
+  expect(download.suggestedFilename()).toBe("modbackport-recovered-source.zip");
+  expect(await download.failure()).toBeNull();
+  await expect(page.getByText("Not run", { exact: true })).toHaveCount(2);
+});

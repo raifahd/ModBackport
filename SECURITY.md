@@ -47,3 +47,5 @@ Only the source report owner can check a dependency recorded on that report. Mod
 ## Local source recovery
 
 An explicit author or licence approval is required before running the local recovery command. The trusted image pins the decompiler by SHA-256. A disposable networkless container checks the input archive, stages only class files for the decompiler and returns a bounded ZIP of Java and selected review metadata. Uploaded classes are data for the decompiler. The host command creates a private file and refuses to overwrite an existing output. The local private workspace is excluded from Git and Docker build contexts.
+
+The optional dashboard recovery flow uses the same networkless recovery image as the local command. The user confirms authorization and the official-release check for the submitted JAR. The worker stages the review ZIP in private storage. Owner access, deletion, expiry and download integrity checks apply to the ZIP.

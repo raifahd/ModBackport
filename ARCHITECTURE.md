@@ -95,3 +95,9 @@ After testing a downloaded candidate in Minecraft, the owner can save the result
 ## Required mod release checks
 
 New source reports keep the required Forge mod IDs and the ranges read from their manifests. `GET /v1/inspections/{id}/dependencies/{mod_id}?project={project}` checks a public Modrinth project chosen by the owner. It filters to Forge 1.17.1 and compares each listed version to every recorded numeric Maven range for that dependency. An excluded range takes precedence. Unsupported syntax and qualified version strings need manual review. The lookup compares listing text. The owner checks the downloaded JAR's mod ID, declared version, Forge requirements and licence before use.
+
+## Dashboard JAR source recovery
+
+With `SOURCE_RECOVERY_ENABLED=true`, the owner can request recovery when uploading a mod JAR. The request records the owner's authorization and release review for that upload. The worker first inspects the JAR and checks the target release result. Recovery runs on a separate launcher socket so a large JAR can be recovered while the inspection socket stays available.
+
+The worker publishes the source review ZIP through the same attempt fence and private storage rules as candidate builds. `GET /v1/inspections/{id}/recovered-source` serves the ZIP after verifying ownership, expiry and the stored SHA-256. The report shows the recovered source or the reason recovery stopped. Build and game-test states are separate.

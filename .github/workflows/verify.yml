@@ -228,17 +228,19 @@ jobs:
           SOURCE_ANALYSIS_ENABLED: 'true'
           SOURCE_COMPILE_ENABLED: 'true'
           SOURCE_BUILD_ENABLED: 'true'
+          SOURCE_RECOVERY_ENABLED: 'true'
         run: |
           export DOCKER_SOCKET_GID="$(stat -c '%g' /var/run/docker.sock)"
           sh infra/forge/build-source-parser.sh "$RUNNER_TEMP/modbackport-source-analysis/source-analysis.jar"
           sh infra/forge/build-source-compiler.sh "$RUNNER_TEMP/modbackport-source-analysis/source-analysis.jar"
           docker compose --profile image-only build parser-image
           docker compose up -d --build --wait --wait-timeout 180 api worker dispatcher mock-modrinth web
-          docker compose --profile test run --rm --entrypoint python integration \
-            -m unittest -v \
+          docker compose --profile test run --rm --volume "$RUNNER_TEMP/recovery-fixture.jar:/tmp/recovery-fixture.jar:ro" \
+            --entrypoint python integration -m unittest -v \
               integration.test_workflow.Workflow.test_private_source_zip_workflow \
               integration.test_workflow.Workflow.test_private_source_java_compile_check \
-              integration.test_workflow.Workflow.test_private_candidate_build_and_download
+              integration.test_workflow.Workflow.test_private_candidate_build_and_download \
+              integration.test_workflow.Workflow.test_private_jar_source_recovery
       - uses: actions/setup-node@v7
         with:
           node-version: '24.16.0'
@@ -252,6 +254,7 @@ jobs:
         env:
           PYTHONPATH: tests
           SOURCE_TEST_FIXTURE: /tmp/modbackport-source-browser
+          SOURCE_RECOVERY_ENABLED: 'true'
           SOURCE_BUILD_ENABLED: 'true'
           PLAYWRIGHT_IMAGE: mcr.microsoft.com/playwright:v1.56.1-noble
         run: |
@@ -272,10 +275,11 @@ jobs:
                   "project/src/main/resources/META-INF/mods.toml": b'modLoader="javafml"\nloaderVersion="[37,)"\nlicense="MIT"\n',
               }))
           PYTHON
+          cp "$RUNNER_TEMP/recovery-fixture.jar" "$SOURCE_TEST_FIXTURE/recovery.jar"
           docker pull "$PLAYWRIGHT_IMAGE"
           docker run --rm --init --network host --shm-size 1g \
             --user "$(id -u):$(id -g)" --env HOME=/tmp --env CI=true \
-            --env SOURCE_BUILD_ENABLED --env SOURCE_TEST_FIXTURE --volume "$SOURCE_TEST_FIXTURE:$SOURCE_TEST_FIXTURE:ro" \
+            --env SOURCE_BUILD_ENABLED --env SOURCE_RECOVERY_ENABLED --env SOURCE_TEST_FIXTURE --volume "$SOURCE_TEST_FIXTURE:$SOURCE_TEST_FIXTURE:ro" \
             --volume "$GITHUB_WORKSPACE:/workspace" --workdir /workspace/apps/web \
             "$PLAYWRIGHT_IMAGE" npm run test:e2e -- --project desktop source-workflow.spec.ts
       - name: Save source browser failure details
@@ -294,4 +298,5 @@ jobs:
           SOURCE_ANALYSIS_ENABLED: 'true'
           SOURCE_COMPILE_ENABLED: 'true'
           SOURCE_BUILD_ENABLED: 'true'
+          SOURCE_RECOVERY_ENABLED: 'true'
         run: docker compose down --volumes

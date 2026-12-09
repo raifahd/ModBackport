@@ -2,6 +2,8 @@ import os
 from datetime import timedelta
 from hashlib import sha256
 from io import BytesIO
+from pathlib import Path
+from zipfile import ZipFile
 from time import monotonic, sleep
 import unittest
 from unittest.mock import patch
@@ -278,6 +280,55 @@ mandatory = false
                     sleep(0.2)
                 else:
                     self.fail("Candidate remained in private storage after deletion")
+
+    @unittest.skipUnless(os.getenv("SOURCE_RECOVERY_ENABLED", "").lower() == "true", "source recovery is disabled")
+    def test_private_jar_source_recovery(self):
+        owner, outsider = self.client(), self.client()
+        self.register(owner)
+        self.register(outsider)
+        fixture = Path("/tmp/recovery-fixture.jar").read_bytes()
+        for project in ("testmod", "other"):
+            with self.subTest(project=project):
+                created = owner.post("inspections", data={"recovery_approved": "true", "project": project},
+                                     files={"jar": ("reviewed.jar", fixture)})
+                self.assertEqual(created.status_code, 202, created.text)
+                job = created.json()
+                inspection = f"inspections/{job['id']}"
+                self.assertEqual(self.wait(owner, job["id"])["status"], "completed")
+                report = owner.get(f"{inspection}/report").json()
+                endpoint = f"{inspection}/recovered-source"
+                self.assertIsNotNone(report["recovery_detail"])
+                self.assertEqual(report["verification"], {"build": "not_run", "game_test": "not_run"})
+                self.assertEqual(outsider.get(endpoint).status_code, 404)
+                result = owner.get(endpoint)
+                if project == "testmod":
+                    self.assertEqual(result.status_code, 404)
+                    self.assertIsNone(report["recovered_source"])
+                    self.assertNotIn("recovering_source", [event["code"] for event in owner.get(f"{inspection}/events").json()])
+                    continue
+                self.assertEqual(result.status_code, 200, result.text if result.status_code != 200 else "")
+                self.assertEqual(result.headers["content-type"], "application/zip")
+                self.assertEqual(result.headers["cache-control"], "no-store")
+                self.assertEqual(report["recovered_source"], {
+                    "sha256": sha256(result.content).hexdigest(), "size": len(result.content),
+                })
+                with ZipFile(BytesIO(result.content)) as recovered:
+                    self.assertIn(b"class CandidateProbe", recovered.read("src/main/java/example/CandidateProbe.java"))
+                    self.assertIn("src/main/resources/META-INF/mods.toml", recovered.namelist())
+                self.assertEqual(owner.delete(f"uploads/{job['upload_id']}").status_code, 202)
+                self.assertEqual(owner.get(endpoint).status_code, 404)
+                key = storage.recovery_key(UUID(job["upload_id"]))
+                deadline = monotonic() + 10
+                while monotonic() < deadline:
+                    clean_expired()
+                    try:
+                        storage.client().head_object(Bucket=storage.BUCKET, Key=key)
+                    except ClientError as removed:
+                        self.assertEqual(removed.response["ResponseMetadata"]["HTTPStatusCode"], 404)
+                        break
+                    sleep(0.2)
+                else:
+                    self.fail("Recovered source remained in private storage after deletion")
 
     def test_expired_session_bad_credentials_and_origin(self):
         owner = self.client()

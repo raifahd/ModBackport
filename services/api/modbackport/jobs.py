@@ -43,10 +43,10 @@ def event(db: Session, job: Job, code: str, message: str, level: str = "info") -
     db.add(Event(job_id=job.id, sequence=seq + 1, code=code, message=message, level=level))
 
 
-def transition(job: Job, status: str, stage: str, error: str | None = None) -> None:
+def transition(job: Job, status: str, stage: str, error: str | None = None, *, lease_seconds: int = LEASE_SECONDS) -> None:
     job.status, job.stage, job.error_code = status, stage, error
     job.updated_at = now()
-    job.lease_until = now() + timedelta(seconds=LEASE_SECONDS) if status == "running" else None
+    job.lease_until = now() + timedelta(seconds=lease_seconds) if status == "running" else None
 
 
 def retry(db: Session, job: Job, code: str) -> None:

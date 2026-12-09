@@ -151,6 +151,9 @@
                   },
                   "build_reviewed": {
                     "type": "boolean"
+                  },
+                  "recovery_approved": {
+                    "type": "boolean"
                   }
                 }
               }
@@ -380,6 +383,47 @@
             "description": "Successful Response",
             "content": {
               "application/java-archive": {
+                "schema": {
+                  "type": "string",
+                  "format": "binary"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/v1/inspections/{job_id}/recovered-source": {
+      "get": {
+        "summary": "Download Recovered Source",
+        "operationId": "download_recovered_source_v1_inspections__job_id__recovered_source_get",
+        "parameters": [
+          {
+            "name": "job_id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid",
+              "title": "Job Id"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/zip": {
                 "schema": {
                   "type": "string",
                   "format": "binary"
@@ -696,6 +740,27 @@
           "metadata": {
             "$ref": "#/components/schemas/Metadata"
           },
+          "recovery_detail": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Recovery Detail"
+          },
+          "recovered_source": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/RecoveredSource"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
           "findings": {
             "items": {
               "$ref": "#/components/schemas/Finding"
@@ -721,6 +786,8 @@
           "input_evidence",
           "official_release_lookup",
           "metadata",
+          "recovery_detail",
+          "recovered_source",
           "findings",
           "limitations",
           "verification"
@@ -1486,6 +1553,24 @@
           "name"
         ],
         "title": "Mod"
+      },
+      "RecoveredSource": {
+        "properties": {
+          "size": {
+            "type": "integer",
+            "title": "Size"
+          },
+          "sha256": {
+            "type": "string",
+            "title": "Sha256"
+          }
+        },
+        "type": "object",
+        "required": [
+          "size",
+          "sha256"
+        ],
+        "title": "RecoveredSource"
       },
       "SourceAnalysis": {
         "properties": {

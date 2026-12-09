@@ -61,6 +61,7 @@ class Job(Base):
     hash_consent: Mapped[bool] = mapped_column(Boolean, default=False)
     compile_requested: Mapped[bool] = mapped_column(Boolean, default=False)
     build_requested: Mapped[bool] = mapped_column(Boolean, default=False)
+    recovery_requested: Mapped[bool] = mapped_column(Boolean, default=False)
     status: Mapped[str] = mapped_column(default="queued")
     stage: Mapped[str] = mapped_column(default="intake")
     attempt: Mapped[int] = mapped_column(default=0)

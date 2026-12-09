@@ -4,6 +4,7 @@ import os
 import selectors
 import socket
 import subprocess
+from threading import Thread
 from time import monotonic
 from typing import Literal
 from uuid import uuid4
@@ -11,7 +12,11 @@ from uuid import uuid4
 LIMIT = 32 * 1024 * 1024
 OUTPUT = 1024 * 1024
 BUILD_OUTPUT = 16 * 1024 * 1024 + 1
+RECOVERY_CAP = 16 * 1024 * 1024
+RECOVERY_TIMEOUT = 250
 PATH = "/ipc/parser.sock"
+RECOVERY_PATH = "/ipc/recovery.sock"
+RECOVERY_ENABLED = os.environ.get("SOURCE_RECOVERY_ENABLED", "false").lower() == "true"
 SOURCE_ENABLED = os.environ.get("SOURCE_ANALYSIS_ENABLED", "false").lower() == "true"
 COMPILE_ENABLED = SOURCE_ENABLED and os.environ.get("SOURCE_COMPILE_ENABLED", "false").lower() == "true"
 BUILD_ENABLED = SOURCE_ENABLED and os.environ.get("SOURCE_BUILD_ENABLED", "false").lower() == "true"
@@ -69,6 +74,13 @@ def run_container(
     raise RuntimeError("parser_unavailable")
 
 
+def run_recovery(data: bytes, *, local: bool = False) -> bytes:
+    return run_container(data, [
+        "--memory=1280m", "--memory-swap=1280m", "--cpus=2", "--pids-limit=48",
+        "--tmpfs=/tmp:rw,nosuid,nodev,noexec,size=224m,mode=1777", "modbackport-source-recovery:local",
+    ], timeout=RECOVERY_TIMEOUT, output_limit=RECOVERY_CAP + 1, label="com.modbackport.recovery=local" if local else LABEL)
+
+
 def exchange(process: subprocess.Popen[bytes], data: bytes, *, timeout: int = 20, limit: int | None = None) -> bytes:
     assert process.stdin is not None and process.stdout is not None
     limit = OUTPUT if limit is None else limit
@@ -120,22 +132,39 @@ def handle(connection: socket.socket) -> None:
     connection.sendall(run_parser(data, mode=mode))
 
 
+def handle_recovery(connection: socket.socket) -> None:
+    connection.settimeout(8)
+    with connection.makefile("rb") as request:
+        data = request.read(LIMIT + 1)
+    if len(data) > LIMIT:
+        raise ValueError("input_limit")
+    connection.sendall(run_recovery(data))
+
+
 def main() -> None:
     # A restarted launcher removes isolated containers orphaned by its previous instance.
     listed = subprocess.run(["docker", "ps", "-aq", "--filter", f"label={LABEL}"], capture_output=True, check=True, timeout=10)
     for container in listed.stdout.decode().split():
         subprocess.run(["docker", "rm", "-f", container], capture_output=True, check=True, timeout=10)
-    if os.path.exists(PATH):
-        os.unlink(PATH)
+    if os.path.exists(RECOVERY_PATH):
+        os.unlink(RECOVERY_PATH)
+    if RECOVERY_ENABLED:
+        Thread(target=serve, args=(RECOVERY_PATH, handle_recovery), daemon=True).start()
+    serve(PATH, handle)
+
+
+def serve(path, handler) -> None:
+    if os.path.exists(path):
+        os.unlink(path)
     with socket.socket(socket.AF_UNIX) as server:
-        server.bind(PATH)
-        os.chmod(PATH, 0o600)
+        server.bind(path)
+        os.chmod(path, 0o600)
         server.listen(4)
         while True:
             connection, _ = server.accept()
             with connection:
                 try:
-                    handle(connection)
+                    handler(connection)
                 except (OSError, ValueError, RuntimeError, subprocess.SubprocessError):
                     try:
                         connection.sendall(json.dumps({"unavailable": True}).encode())

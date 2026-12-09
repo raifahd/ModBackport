@@ -102,12 +102,19 @@ class Verification(ReportModel):
     game_test: Literal["not_run"] = "not_run"
 
 
+class RecoveredSource(ReportModel):
+    size: int
+    sha256: str
+
+
 class CompatibilityReport(ReportModel):
     schema_version: Literal[1] = 1
     target: Target = Field(default_factory=Target)
     input_evidence: InputEvidence
     official_release_lookup: Lookup
     metadata: Metadata
+    recovery_detail: str | None = None
+    recovered_source: RecoveredSource | None = None
     findings: list[Finding]
     limitations: list[str]
     verification: Verification = Field(default_factory=Verification)

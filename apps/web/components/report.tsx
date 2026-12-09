@@ -1,11 +1,12 @@
 import { ReleaseCheck } from "./release-check";
 import type { JarReport } from "@/lib/api";
+import { buttonClass } from "./ui/button";
 
 function list(values: string[]) {
   return values.join(", ") || "No declaration found";
 }
 
-export function ReportView({ report }: { report: JarReport }) {
+export function ReportView({ jobId, report }: { jobId: string; report: JarReport }) {
   const { input_evidence: input, metadata, official_release_lookup: lookup, verification } = report;
   const blockers = report.findings.filter((finding) => finding.severity === "error");
   return <article className="panel stack report">
@@ -22,6 +23,13 @@ export function ReportView({ report }: { report: JarReport }) {
     </dl>
     <dl><dt>SHA-256</dt><dd><code>{input.sha256}</code></dd><dt>Size</dt><dd>{input.size.toLocaleString()} bytes</dd></dl>
     <ReleaseCheck lookup={lookup} />
+    {report.recovery_detail && <section className="stack">
+      <h3>Source recovery</h3>
+      <p>{report.recovery_detail}</p>
+      {report.recovered_source && <div>
+        <a className={buttonClass()} href={`/api/v1/inspections/${jobId}/recovered-source`} download>Download recovered source ZIP</a>
+      </div>}
+    </section>}
     <section>
       <h3>Metadata and dependencies</h3>
       <dl>

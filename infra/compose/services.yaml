@@ -18,6 +18,7 @@ x-backend: &backend
     SOURCE_ANALYSIS_ENABLED: ${SOURCE_ANALYSIS_ENABLED:-false}
     SOURCE_COMPILE_ENABLED: ${SOURCE_COMPILE_ENABLED:-false}
     SOURCE_BUILD_ENABLED: ${SOURCE_BUILD_ENABLED:-false}
+    SOURCE_RECOVERY_ENABLED: ${SOURCE_RECOVERY_ENABLED:-false}
     SESSION_HOURS: ${SESSION_HOURS:-24}
     RETENTION_DAYS: ${RETENTION_DAYS:-7}
   security_opt: [no-new-privileges:true]
@@ -107,13 +108,14 @@ services:
       SOURCE_ANALYSIS_ENABLED: ${SOURCE_ANALYSIS_ENABLED:-false}
       SOURCE_COMPILE_ENABLED: ${SOURCE_COMPILE_ENABLED:-false}
       SOURCE_BUILD_ENABLED: ${SOURCE_BUILD_ENABLED:-false}
+      SOURCE_RECOVERY_ENABLED: ${SOURCE_RECOVERY_ENABLED:-false}
     read_only: true
     cap_drop: [ALL]
     security_opt: [no-new-privileges:true]
     group_add: ["${DOCKER_SOCKET_GID:-0}"]
     volumes: [parser-ipc:/ipc, "${DOCKER_SOCKET:-/var/run/docker.sock}:/var/run/docker.sock"]
     healthcheck:
-      test: [CMD-SHELL, 'test -S /ipc/parser.sock && docker image inspect modbackport-parser:local >/dev/null && { [ "$${SOURCE_ANALYSIS_ENABLED}" != true ] || docker image inspect modbackport-source-parser:local >/dev/null; } && { [ "$${SOURCE_COMPILE_ENABLED}" != true ] || docker image inspect modbackport-source-compiler:local >/dev/null; } && { [ "$${SOURCE_BUILD_ENABLED}" != true ] || docker image inspect modbackport-candidate-builder:local >/dev/null; }']
+      test: [CMD-SHELL, 'test -S /ipc/parser.sock && docker image inspect modbackport-parser:local >/dev/null && { [ "$${SOURCE_ANALYSIS_ENABLED}" != true ] || docker image inspect modbackport-source-parser:local >/dev/null; } && { [ "$${SOURCE_COMPILE_ENABLED}" != true ] || docker image inspect modbackport-source-compiler:local >/dev/null; } && { [ "$${SOURCE_BUILD_ENABLED}" != true ] || docker image inspect modbackport-candidate-builder:local >/dev/null; } && { [ "$${SOURCE_RECOVERY_ENABLED}" != true ] || { test -S /ipc/recovery.sock && docker image inspect modbackport-source-recovery:local >/dev/null; }; }']
       interval: 5s
       timeout: 3s
       retries: 20
@@ -127,6 +129,7 @@ services:
       SOURCE_ANALYSIS_ENABLED: ${SOURCE_ANALYSIS_ENABLED:-false}
       SOURCE_COMPILE_ENABLED: ${SOURCE_COMPILE_ENABLED:-false}
       SOURCE_BUILD_ENABLED: ${SOURCE_BUILD_ENABLED:-false}
+      SOURCE_RECOVERY_ENABLED: ${SOURCE_RECOVERY_ENABLED:-false}
     healthcheck:
       test: [CMD, node, -e, "fetch('http://127.0.0.1:3000/').then(r=>process.exit(r.ok?0:1)).catch(()=>process.exit(1))"]
       interval: 5s

@@ -32,8 +32,14 @@ class RecoveryTests(unittest.TestCase):
             "LICENSE.txt": b"licence notice",
         })
 
-    def test_requires_forge_manifest_and_classes(self):
+    def test_requires_mod_manifest_and_classes(self):
         with TemporaryDirectory() as directory:
             path = Path(directory) / "classes.jar"
-            with self.assertRaisesRegex(InvalidArchive, "forge_manifest_or_classes_missing"):
+            with self.assertRaisesRegex(InvalidArchive, "mod_manifest_or_classes_missing"):
                 stage_input(archive({"example/Mod.class": b"class bytes"}), path)
+
+    def test_retains_loader_metadata_for_a_fabric_jar(self):
+        with TemporaryDirectory() as directory:
+            data = archive({"example/Mod.class": b"class bytes", "fabric.mod.json": b'{"id":"example"}'})
+            metadata = stage_input(data, Path(directory) / "classes.jar")
+        self.assertEqual(metadata, {"src/main/resources/fabric.mod.json": b'{"id":"example"}'})

@@ -23,7 +23,10 @@ def dispatch_pending(db: DatabaseSession) -> None:
             continue
         row.attempts += 1
         try:
-            app.send_task("modbackport.inspect", args=[str(row.job_id), job.attempt + 1], retry=False)
+            app.send_task(
+                "modbackport.inspect", args=[str(row.job_id), job.attempt + 1], retry=False,
+                time_limit=680 if job.recovery_requested else None,
+            )
         except Exception as error:
             log.warning("dispatch_failed job_id=%s error_type=%s", row.job_id, type(error).__name__)
             row.next_attempt = now() + timedelta(seconds=min(60, 2 ** min(row.attempts, 6)))
@@ -58,12 +61,14 @@ def clean_expired() -> None:
         cleanup = []
         for upload in candidates:
             upload.state = "deleting"
-            had_build = db.scalar(select(Job.id).where(Job.upload_id == upload.id, Job.build_requested).limit(1))
-            cleanup.append((upload, bool(had_build)))
-    for candidate, had_build in cleanup:
+            builds = db.execute(select(Job.build_requested, Job.recovery_requested).where(Job.upload_id == upload.id)).all()
+            cleanup.append((upload, any(row.build_requested for row in builds), any(row.recovery_requested for row in builds)))
+    for candidate, had_build, had_recovery in cleanup:
         try:
             if had_build:
                 storage.delete(storage.candidate_key(candidate.id))
+            if had_recovery:
+                storage.delete(storage.recovery_key(candidate.id))
             storage.delete(candidate.object_key)
         except Exception as error:
             log.warning("cleanup_failed upload_id=%s error_type=%s", candidate.id, type(error).__name__)

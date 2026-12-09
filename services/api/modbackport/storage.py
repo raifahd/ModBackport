@@ -31,6 +31,10 @@ def candidate_key(upload_id: UUID) -> str:
     return f"candidates/{upload_id}.jar"
 
 
+def recovery_key(upload_id: UUID) -> str:
+    return f"recovered-sources/{upload_id}.zip"
+
+
 def delete(key: str) -> None:
     client().delete_object(Bucket=BUCKET, Key=key)
 

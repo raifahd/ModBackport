@@ -158,6 +158,23 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/v1/inspections/{job_id}/recovered-source": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** Download Recovered Source */
+        get: operations["download_recovered_source_v1_inspections__job_id__recovered_source_get"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/v1/inspections/{job_id}/game-test": {
         parameters: {
             query?: never;
@@ -298,6 +315,9 @@ export interface components {
             input_evidence: components["schemas"]["InputEvidence"];
             official_release_lookup: components["schemas"]["Lookup"];
             metadata: components["schemas"]["Metadata"];
+            /** Recovery Detail */
+            recovery_detail: string | null;
+            recovered_source: components["schemas"]["RecoveredSource"] | null;
             /** Findings */
             findings: components["schemas"]["Finding"][];
             /** Limitations */
@@ -565,6 +585,13 @@ export interface components {
             version: string | null;
             /** Name */
             name: string | null;
+        };
+        /** RecoveredSource */
+        RecoveredSource: {
+            /** Size */
+            size: number;
+            /** Sha256 */
+            sha256: string;
         };
         /** SourceAnalysis */
         SourceAnalysis: {
@@ -893,6 +920,7 @@ export interface operations {
                     hash_consent?: boolean;
                     compile_check?: boolean;
                     build_reviewed?: boolean;
+                    recovery_approved?: boolean;
                 };
             };
         };
@@ -1021,6 +1049,37 @@ export interface operations {
                 };
                 content: {
                     "application/java-archive": string;
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    download_recovered_source_v1_inspections__job_id__recovered_source_get: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                job_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/zip": string;
                 };
             };
             /** @description Validation Error */

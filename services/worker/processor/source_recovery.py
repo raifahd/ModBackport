@@ -15,7 +15,11 @@ else:
     sys.path.insert(0, str(Path(__file__).resolve().parent))
     from archive import INPUT_CAP, MAX_METADATA, InvalidArchive, check_central_directory, checked_entries
 
-FORGE_MANIFEST = "META-INF/mods.toml"
+MOD_MANIFESTS = {
+    "META-INF/mods.toml", "META-INF/neoforge.mods.toml", "neoforge.mods.toml",
+    "fabric.mod.json", "quilt.mod.json", "mcmod.info",
+}
+REVIEW_METADATA = MOD_MANIFESTS | {"pack.mcmeta"}
 NOTICE_NAME = re.compile(r"(licen[cs]e|copying|copyright|notice)([-_][\w.-]+|\.(txt|md|rst))?", re.IGNORECASE)
 RECOVERY_CAP = 16 * 1024 * 1024
 
@@ -30,13 +34,13 @@ def stage_input(data: bytes, classes: Path) -> dict[str, bytes]:
             if not entry.is_dir() and name.endswith(".class") and not name.startswith("META-INF/"):
                 bytecode.writestr(name, jar.read(entry))
                 count += 1
-            elif not entry.is_dir() and (name in (FORGE_MANIFEST, "pack.mcmeta") or NOTICE_NAME.fullmatch(name)):
+            elif not entry.is_dir() and (name in REVIEW_METADATA or NOTICE_NAME.fullmatch(name)):
                 if entry.file_size > MAX_METADATA:
                     raise InvalidArchive("metadata_size_limit")
-                path = f"src/main/resources/{name}" if name in (FORGE_MANIFEST, "pack.mcmeta") else name
+                path = f"src/main/resources/{name}" if name in REVIEW_METADATA else name
                 resources[path] = jar.read(entry)
-    if f"src/main/resources/{FORGE_MANIFEST}" not in resources or count == 0:
-        raise InvalidArchive("forge_manifest_or_classes_missing")
+    if not any(f"src/main/resources/{manifest}" in resources for manifest in MOD_MANIFESTS) or count == 0:
+        raise InvalidArchive("mod_manifest_or_classes_missing")
     return resources
 
 
@@ -67,7 +71,7 @@ def recover(data: bytes, work: Path) -> bytes:
 
 def cli() -> None:
     from argparse import ArgumentParser
-    from .launcher import run_container
+    from .launcher import run_recovery
 
     parser = ArgumentParser(description=__doc__)
     parser.add_argument("--authorized", action="store_true", help="Confirm authorization to recover this JAR's source.")
@@ -81,10 +85,7 @@ def cli() -> None:
             data = stream.read(INPUT_CAP + 1)
         if len(data) > INPUT_CAP:
             parser.error("The JAR exceeds the 32 MiB intake limit.")
-        result = run_container(data, [
-            "--memory=1280m", "--memory-swap=1280m", "--cpus=2", "--pids-limit=48",
-            "--tmpfs=/tmp:rw,nosuid,nodev,noexec,size=224m,mode=1777", "modbackport-source-recovery:local",
-        ], timeout=250, output_limit=RECOVERY_CAP + 1, label="com.modbackport.recovery=local")
+        result = run_recovery(data, local=True)
         if not result.startswith(b"JPK\x03\x04"):
             raise RuntimeError(result[1:].decode("ascii", errors="replace") if result.startswith(b"E") else "invalid_recovery_output")
         descriptor = os.open(arguments.output, os.O_WRONLY | os.O_CREAT | os.O_EXCL, 0o600)

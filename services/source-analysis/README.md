@@ -79,3 +79,17 @@ PYTHONPATH=services/worker python3 -m processor.source_recovery --authorized /pa
 ```
 
 The command runs in an offline disposable container. The review ZIP holds recovered Java and the original Forge manifest, pack metadata and available root licence notices. Assets, nested JARs and uploaded build scripts stay in the original JAR. Review reconstructed code and resolve the original game's member names before changing APIs or compiling. The normal source scanner can read the review ZIP. Keep it private and check permission separately before sharing a build.
+
+The dashboard can run this recovery step when `SOURCE_RECOVERY_ENABLED=true` and the recovery image is available. Upload a JAR, confirm the recovery permission and release check, and use **Download recovered source ZIP** on the report. Review that ZIP before source analysis and porting. Recovery recognizes Forge, NeoForge, Fabric, Quilt and legacy Forge manifests.
+
+## Check a port with pinned local libraries
+
+A local Java compile check can use additional approved JARs while the port is under review. Prepare the source parser and candidate builder images before running it. Supply each local library's SHA-256 from a trusted source.
+
+```sh
+PYTHONPATH=services/worker python3 -m processor.local_compile \
+    --library "$LIBRARY_SHA256=/path/to/library.jar" \
+    .modbackport-private/review.zip .modbackport-private/compile-report.json
+```
+
+The libraries are verified before staging. The isolated compiler receives the ZIP over stdin and disables annotation processing. This check writes a private report. Runtime packaging of additional dependencies is a separate build step.

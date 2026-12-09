@@ -7,16 +7,16 @@ from uuid import UUID
 from celery import Celery
 
 from modbackport import storage
-from modbackport.config import REDIS_URL, SOURCE_BUILD_ENABLED, SOURCE_COMPILE_ENABLED, UPLOAD_LIMIT
+from modbackport.config import REDIS_URL, SOURCE_BUILD_ENABLED, SOURCE_COMPILE_ENABLED, SOURCE_RECOVERY_ENABLED, UPLOAD_LIMIT
 from modbackport.db import Session, now
 from modbackport.jobs import event, retry, transition
 from modbackport.models import Job, Report, Upload
 from modbackport.modrinth import lookup
-from modcontracts.report import CompatibilityReport, InputEvidence
+from modcontracts.report import CompatibilityReport, InputEvidence, RecoveredSource
 from modcontracts.source_report import CandidateArtifact, SourceCompatibilityReport, SourceCompileResult
 from .archive import InvalidArchive
 from .reporting import build_report, build_source_report
-from .sandbox import build_candidate, compile_source, inspect, inspect_source
+from .sandbox import build_candidate, compile_source, inspect, inspect_source, recover_source
 
 log = logging.getLogger(__name__)
 app = Celery("modbackport", broker=REDIS_URL)
@@ -24,7 +24,7 @@ app.conf.update(
     task_serializer="json", accept_content=["json"], task_ignore_result=True,
     task_acks_late=True, task_reject_on_worker_lost=True, worker_prefetch_multiplier=1,
     task_time_limit=250, broker_connection_retry_on_startup=True,
-    broker_transport_options={"visibility_timeout": 300, "socket_connect_timeout": 3, "socket_timeout": 5},
+    broker_transport_options={"visibility_timeout": 720, "socket_connect_timeout": 3, "socket_timeout": 5},
 )
 
 
@@ -37,6 +37,7 @@ class Claim:
     hash_consent: bool
     compile_requested: bool
     build_requested: bool
+    recovery_requested: bool
 
 
 def claim(job_id: UUID, attempt: int) -> Claim | None:
@@ -61,6 +62,7 @@ def claim(job_id: UUID, attempt: int) -> Claim | None:
             hash_consent=job.hash_consent,
             compile_requested=job.compile_requested,
             build_requested=job.build_requested,
+            recovery_requested=job.recovery_requested,
         )
 
 
@@ -75,6 +77,8 @@ def update_job(
     compiling: bool = False,
     building: bool = False,
     candidate: bytes | None = None,
+    recovering: bool = False,
+    recovered: bytes | None = None,
 ) -> bool:
     with Session.begin() as db:
         upload = db.get(Upload, upload_id, with_for_update={"read": True})
@@ -86,6 +90,8 @@ def update_job(
         if result:
             if candidate is not None:
                 storage.put(storage.candidate_key(upload.id), BytesIO(candidate), len(candidate))
+            if recovered is not None:
+                storage.put(storage.recovery_key(upload.id), BytesIO(recovered), len(recovered), media_type="application/zip")
             db.add(Report(job_id=job.id, schema_version=1, payload=result.model_dump(mode="json")))
             transition(job, "completed", "finished")
             event(db, job, "report_ready", "Compatibility report is available.")
@@ -94,6 +100,9 @@ def update_job(
             event(db, job, invalid, "The archive did not pass inspection validation.", "error")
         elif transient:
             retry(db, job, "inspection_service_unavailable")
+        elif recovering:
+            transition(job, "running", "recovering_source", lease_seconds=560)
+            event(db, job, "recovering_source", "Recovering source in an isolated container.")
         elif building:
             transition(job, "running", "building_candidate")
             event(db, job, "building_candidate", "Building a candidate mod in an isolated container.")
@@ -134,6 +143,16 @@ def build_blocker(report: SourceCompatibilityReport) -> str | None:
             return "The selected Modrinth release check did not finish successfully. Check the project and try again."
     if any(item.code in {"source_loader_migration", "source_loader_multiple"} for item in report.source_analysis.findings):
         return "Select a ZIP containing only the Forge project or module."
+    return None
+
+
+def recovery_blocker(report: CompatibilityReport, project_checked: bool) -> str | None:
+    if not SOURCE_RECOVERY_ENABLED:
+        return "Source recovery is disabled on this installation."
+    if report.official_release_lookup.status == "found":
+        return "Review the listed Forge 1.17.1 releases before recovering the source."
+    if project_checked and report.official_release_lookup.status != "not_found_on_modrinth":
+        return "The Modrinth release check did not finish successfully. Check the project and try again."
     return None
 
 
@@ -192,7 +211,25 @@ def run(job_id: str, attempt: int) -> None:
             return
         file_hash = sha512(data).hexdigest() if claimed.hash_consent and not claimed.project else None
         result = build_report(claimed.input, metadata, lookup(claimed.project, file_hash))
-        update_job(identifier, attempt, claimed.upload_id, result=result)
+        recovered = None
+        if claimed.recovery_requested:
+            result.recovery_detail = recovery_blocker(result, bool(claimed.project or file_hash))
+            if result.recovery_detail is None:
+                if not update_job(identifier, attempt, claimed.upload_id, recovering=True):
+                    return
+                try:
+                    recovered = recover_source(data)
+                    result.recovered_source = RecoveredSource(size=len(recovered), sha256=sha256(recovered).hexdigest())
+                    result.recovery_detail = "Source is ready for review and API adaptation."
+                except (InvalidArchive, OSError, ValueError, RuntimeError) as error:
+                    log.warning("source_recovery_failed job_id=%s error_type=%s", identifier, type(error).__name__)
+                    result.recovery_detail = (
+                        "Source recovery hit the time limit." if str(error) == "decompilation_timeout"
+                        else "Source recovery needs Java classes and a recognized mod manifest."
+                        if str(error) == "mod_manifest_or_classes_missing"
+                        else "The isolated recovery could not finish for this archive."
+                    )
+        update_job(identifier, attempt, claimed.upload_id, result=result, recovered=recovered)
     except InvalidArchive as error:
         update_job(identifier, attempt, claimed.upload_id, invalid=str(error))
     except Exception as error:
