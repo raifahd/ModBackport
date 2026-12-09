@@ -27,26 +27,29 @@ LABEL = "com.modbackport.parser=" + os.environ.get("COMPOSE_PROJECT", "modbackpo
 def run_parser(data: bytes, *, mode: ParserMode = "jar") -> bytes:
     if not {"jar": True, "source": SOURCE_ENABLED, "compile": COMPILE_ENABLED, "build": BUILD_ENABLED}[mode]:
         raise RuntimeError("parser_unavailable")
-    command: list[str] = []
     if mode == "build":
-        command.extend([
-            "--memory=896m", "--memory-swap=896m", "--cpus=1.5", "--pids-limit=48",
-            "--tmpfs=/tmp:rw,nosuid,nodev,noexec,size=224m,mode=1777", "modbackport-candidate-builder:local",
-        ])
-    elif mode == "compile":
-        command.extend([
+        return run_candidate(data)
+    if mode == "compile":
+        command = [
             "--memory=768m", "--memory-swap=768m", "--cpus=1.5", "--pids-limit=48",
             "--tmpfs=/tmp:rw,nosuid,nodev,noexec,size=40m,mode=1777", "modbackport-source-compiler:local",
-        ])
+        ]
     elif mode == "source":
-        command.extend([
+        command = [
             "--memory=512m", "--memory-swap=512m", "--cpus=1", "--pids-limit=48",
             "--tmpfs=/tmp:rw,nosuid,nodev,noexec,size=40m,mode=1777", "modbackport-source-parser:local",
-        ])
+        ]
     else:
-        command.extend(["--memory=128m", "--memory-swap=128m", "--cpus=0.5", "--pids-limit=24", "modbackport-parser:local"])
-    timeout = {"jar": 20, "source": 28, "compile": 35, "build": 50}[mode]
-    return run_container(data, command, timeout=timeout, output_limit=BUILD_OUTPUT if mode == "build" else OUTPUT)
+        command = ["--memory=128m", "--memory-swap=128m", "--cpus=0.5", "--pids-limit=24", "modbackport-parser:local"]
+    timeout = {"jar": 20, "source": 28, "compile": 35}[mode]
+    return run_container(data, command, timeout=timeout, output_limit=OUTPUT)
+
+
+def run_candidate(data: bytes, *, local: bool = False) -> bytes:
+    return run_container(data, [
+        "--memory=896m", "--memory-swap=896m", "--cpus=1.5", "--pids-limit=48",
+        "--tmpfs=/tmp:rw,nosuid,nodev,noexec,size=224m,mode=1777", "modbackport-candidate-builder:local",
+    ], timeout=50, output_limit=BUILD_OUTPUT, label="com.modbackport.candidate=local" if local else LABEL)
 
 
 def run_container(

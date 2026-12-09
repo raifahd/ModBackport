@@ -40,6 +40,8 @@ Candidate builds are off by default. The trusted preparation image is the only b
 
 The owner’s review applies to the exact ZIP digest stored with the upload. The owner confirms rights and licence notices before requesting a candidate. The API checks the same ownership, retention and deletion rules as it does for the source report. Downloads are attachments with no public or signed links. A hosted rollout still requires the dedicated daemon and deployment isolation checks.
 
+The local candidate command uses the same offline build container. It requires an explicit review confirmation and writes the candidate to a new owner-only file.
+
 Only the signed-in owner can record a game-test result for a completed candidate. The update requires the configured origin and the candidate's SHA-256. The report and checklist identify the result as owner-reported. The normal upload expiry and deletion rules apply.
 
 Only the source report owner can check a dependency recorded on that report. Modrinth receives the selected public project identifier and the fixed target filters. The private dependency ID, ranges and source contents stay within ModBackport. The check returns release links without retrieving or installing dependency JARs.

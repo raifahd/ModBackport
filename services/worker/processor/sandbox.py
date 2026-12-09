@@ -5,7 +5,7 @@ from typing import Literal
 from modcontracts.report import Metadata
 from modcontracts.source_report import SourceCompileResult, SourceScan
 from .archive import INPUT_CAP, OUTPUT_CAP, InvalidArchive
-from .candidate_builder import CANDIDATE_CAP
+from .candidate_builder import CANDIDATE_CAP, build_result
 from .launcher import RECOVERY_CAP, RECOVERY_PATH, RECOVERY_TIMEOUT
 
 
@@ -50,14 +50,7 @@ def compile_source(data: bytes) -> SourceCompileResult:
 
 
 def build_candidate(data: bytes) -> tuple[Literal["passed", "not_run", "failed"], str, bytes | None]:
-    response = request_sandbox(data, marker=b"B", limit=CANDIDATE_CAP + 1, timeout=115)
-    if response.startswith(b"JPK\x03\x04"):
-        return "passed", "The Java 16 mod JAR was built and remapped for Forge 37.1.1.", response[1:]
-    if response.startswith(b"E") and len(response) <= 2048:
-        result = json.loads(response[1:])
-        if result["status"] in ("not_run", "failed") and isinstance(result["detail"], str):
-            return result["status"], result["detail"], None
-    raise RuntimeError("builder_unavailable")
+    return build_result(request_sandbox(data, marker=b"B", limit=CANDIDATE_CAP + 1, timeout=115))
 
 
 def recover_source(data: bytes) -> bytes:

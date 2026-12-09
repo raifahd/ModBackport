@@ -7,8 +7,9 @@ import re
 import shutil
 import subprocess
 import sys
-from tempfile import TemporaryDirectory
+from tempfile import NamedTemporaryFile, TemporaryDirectory
 import tomllib
+from typing import Literal
 from zipfile import BadZipFile, ZIP_DEFLATED, ZipFile
 from zlib import error as ZlibError
 
@@ -214,7 +215,56 @@ def build(data: bytes, work: Path, *, toolchain: Path = Path("/forge"), jdk: Pat
     return candidate.read_bytes()
 
 
-def main() -> None:
+def build_result(response: bytes) -> tuple[Literal["passed", "not_run", "failed"], str, bytes | None]:
+    if response.startswith(b"JPK\x03\x04") and len(response) <= CANDIDATE_CAP + 1:
+        return "passed", "The Java 16 mod JAR was built and remapped for Forge 37.1.1.", response[1:]
+    if response.startswith(b"E") and len(response) <= 2048:
+        try:
+            result = json.loads(response[1:])
+        except (ValueError, RecursionError):
+            raise RuntimeError("builder_unavailable") from None
+        if isinstance(result, dict) and isinstance(result.get("detail"), str):
+            status = result.get("status")
+            if status in ("not_run", "failed"):
+                return status, result["detail"], None
+    raise RuntimeError("builder_unavailable")
+
+
+def cli() -> None:
+    from argparse import ArgumentParser
+    from hashlib import sha256
+    import os
+    from .launcher import run_candidate
+
+    parser = ArgumentParser(description=__doc__)
+    parser.add_argument("--reviewed", action="store_true", help="Confirm rights, required notices and the official 1.17.1 release check.")
+    parser.add_argument("source", type=Path)
+    parser.add_argument("output", type=Path)
+    args = parser.parse_args()
+    if not args.reviewed:
+        parser.error("Review the source and check official 1.17.1 releases before using --reviewed.")
+    if args.output.suffix.lower() != ".jar" or args.output.exists():
+        parser.error("Choose a new output path ending in .jar.")
+    try:
+        with args.source.open("rb") as stream:
+            data = stream.read(INPUT_CAP + 1)
+        if len(data) > INPUT_CAP:
+            parser.error("The source ZIP exceeds the 32 MiB intake limit.")
+        status, detail, output = build_result(run_candidate(data, local=True))
+        if output is None:
+            parser.exit(1, f"Build {status.replace('_', ' ')}. {detail}\n")
+        with NamedTemporaryFile(dir=args.output.parent) as stream:
+            stream.write(output)
+            stream.flush()
+            os.link(stream.name, args.output)
+    except (RuntimeError, OSError, subprocess.SubprocessError) as error:
+        parser.exit(1, f"Candidate build could not finish ({error}).\n")
+    print(f"Private candidate JAR saved to {args.output}.")
+    print(f"SHA-256 {sha256(output).hexdigest()}")
+    print("Build passed. Game test not run.")
+
+
+def container_main() -> None:
     data = sys.stdin.buffer.read(INPUT_CAP + 1)
     try:
         if len(data) > INPUT_CAP:
@@ -239,4 +289,7 @@ def main() -> None:
 
 
 if __name__ == "__main__":
-    main()
+    if __package__:
+        cli()
+    else:
+        container_main()

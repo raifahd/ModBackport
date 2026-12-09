@@ -92,6 +92,8 @@ The worker stores a bounded candidate in private object storage under a key deri
 
 After testing a downloaded candidate in Minecraft, the owner can save the result through `POST /v1/inspections/{id}/game-test`. The request includes the candidate SHA-256 and an outcome. The API checks ownership, expiry and the digest before updating the private report. It records the time of the owner's report and keeps the build outcome independent.
 
+The local candidate command shares the launcher's build container and result format. It can produce a private JAR from a reviewed source ZIP without the web stack. It prints the JAR's SHA-256 for the later game test.
+
 ## Required mod release checks
 
 New source reports keep the required Forge mod IDs and the ranges read from their manifests. `GET /v1/inspections/{id}/dependencies/{mod_id}?project={project}` checks a public Modrinth project chosen by the owner. It filters to Forge 1.17.1 and compares each listed version to every recorded numeric Maven range for that dependency. An excluded range takes precedence. Unsupported syntax and qualified version strings need manual review. The lookup compares listing text. The owner checks the downloaded JAR's mod ID, declared version, Forge requirements and licence before use.

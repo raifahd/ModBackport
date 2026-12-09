@@ -80,7 +80,7 @@ PYTHONPATH=services/worker python3 -m processor.source_recovery --authorized /pa
 
 The command runs in an offline disposable container. The review ZIP holds recovered Java and the original Forge manifest, pack metadata and available root licence notices. Assets, nested JARs and uploaded build scripts stay in the original JAR. Review reconstructed code and resolve the original game's member names before changing APIs or compiling. The normal source scanner can read the review ZIP. Keep it private and check permission separately before sharing a build.
 
-The dashboard can run this recovery step when `SOURCE_RECOVERY_ENABLED=true` and the recovery image is available. Upload a JAR, confirm the recovery permission and release check, and use **Download recovered source ZIP** on the report. Review that ZIP before source analysis and porting. Recovery recognizes Forge, NeoForge, Fabric, Quilt and legacy Forge manifests.
+The dashboard can run this recovery step when `SOURCE_RECOVERY_ENABLED=true` and the recovery image is available. Upload a JAR and confirm permission and the release check. From the report, download the recovered source ZIP or choose **Analyze recovered source** when source analysis is enabled. Recovery recognizes Forge, NeoForge, Fabric, Quilt and legacy Forge manifests.
 
 ## Check a port with pinned local libraries
 
@@ -93,3 +93,14 @@ PYTHONPATH=services/worker python3 -m processor.local_compile \
 ```
 
 The libraries are verified before staging. The isolated compiler receives the ZIP over stdin and disables annotation processing. This check writes a private report. Runtime packaging of additional dependencies is a separate build step.
+
+## Build a reviewed Forge candidate locally
+
+Prepare the trusted candidate builder image. Check the publisher’s official Minecraft 1.17.1 releases and confirm that you can build the reviewed source and that its required notices are included. Use a new output path in the private workspace.
+
+```sh
+PYTHONPATH=services/worker python3 -m processor.candidate_builder --reviewed \
+    .modbackport-private/reviewed.zip .modbackport-private/candidate.jar
+```
+
+The command uses the dashboard’s offline builder. It accepts a supported single-module Forge source ZIP and prints the resulting JAR’s SHA-256. Projects with required external mods still need a dependency build setup. A successful build leaves the Minecraft game test pending.
