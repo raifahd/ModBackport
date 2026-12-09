@@ -6,14 +6,14 @@ from uuid import UUID, uuid4
 
 from botocore.exceptions import BotoCoreError, ClientError
 from fastapi import APIRouter, Depends, Query, Request, Response
-from pydantic import BaseModel
+from pydantic import BaseModel, Field
 from sqlalchemy import select, tuple_
 from starlette.concurrency import run_in_threadpool
 from starlette.datastructures import UploadFile
 from starlette.formparsers import MultiPartException
 
 from modcontracts.report import CompatibilityReport
-from modcontracts.source_report import SourceCompatibilityReport
+from modcontracts.source_report import GameTestStatus, SourceCompatibilityReport
 from processor.candidate_builder import CANDIDATE_CAP
 from . import storage
 from .auth import Owner, origin, rate_limit
@@ -31,6 +31,11 @@ MULTIPART_LIMIT = UPLOAD_LIMIT + 65536
 class JobCreated(BaseModel):
     id: UUID
     upload_id: UUID
+
+
+class GameTestUpdate(BaseModel):
+    candidate_sha256: str = Field(pattern=r"^[0-9a-f]{64}$", min_length=64, max_length=64)
+    status: GameTestStatus
 
 
 def missing() -> ApiError:
@@ -152,8 +157,11 @@ def visible(owner: UUID):
     return select(Job, Upload).join(Upload, Job.upload_id == Upload.id).where(Job.owner_id == owner, Upload.state == "ready", Upload.expires_at > now())
 
 
-def owned(db, owner: UUID, job_id: UUID) -> tuple[Job, Upload]:
-    row = db.execute(visible(owner).where(Job.id == job_id)).one_or_none()
+def owned(db, owner: UUID, job_id: UUID, *, lock_upload: bool = False) -> tuple[Job, Upload]:
+    query = visible(owner).where(Job.id == job_id)
+    if lock_upload:
+        query = query.with_for_update(of=Upload)
+    row = db.execute(query).one_or_none()
     if row is None:
         raise missing()
     return tuple(row)
@@ -227,6 +235,27 @@ def download_candidate(job_id: UUID, owner: Owner) -> Response:
         "Content-Disposition": 'attachment; filename="modbackport-forge-1.17.1-candidate.jar"',
         "X-Content-Type-Options": "nosniff",
     })
+
+
+@router.post("/inspections/{job_id}/game-test", dependencies=[Depends(origin)])
+def record_game_test(job_id: UUID, update: GameTestUpdate, owner: Owner) -> SourceCompatibilityReport:
+    with Session.begin() as db:
+        job, upload = owned(db, owner.id, job_id, lock_upload=True)
+        if upload.expires_at <= now() or not job.build_requested:
+            raise missing()
+        stored = db.get(Report, job.id)
+        if stored is None:
+            raise missing()
+        result = SourceCompatibilityReport.model_validate(stored.payload)
+        if result.verification.build != "passed" or result.candidate is None:
+            raise missing()
+        if result.candidate.sha256 != update.candidate_sha256:
+            raise ApiError(409, "candidate_changed", "Reload the report and check which candidate you tested.")
+        if result.verification.game_test != update.status:
+            result.verification.game_test = update.status
+            result.game_test_recorded_at = now() if update.status != "not_run" else None
+            stored.payload = result.model_dump(mode="json")
+        return result
 
 
 @router.delete("/uploads/{upload_id}", status_code=202, dependencies=[Depends(origin)])

@@ -5,7 +5,7 @@ const resources = [
   /^auth\/(register|login|logout)$/,
   /^account$/,
   /^modrinth\/projects\/[A-Za-z0-9_-]{1,64}$/,
-  /^inspections(?:\/[a-f0-9-]{36}(?:\/(?:events|report|candidate))?)?$/,
+  /^inspections(?:\/[a-f0-9-]{36}(?:\/(?:events|report|candidate|game-test))?)?$/,
   /^uploads\/[a-f0-9-]{36}$/,
 ];
 

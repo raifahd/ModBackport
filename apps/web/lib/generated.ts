@@ -158,6 +158,23 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/v1/inspections/{job_id}/game-test": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** Record Game Test */
+        post: operations["record_game_test_v1_inspections__job_id__game_test_post"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/v1/uploads/{upload_id}": {
         parameters: {
             query?: never;
@@ -348,6 +365,16 @@ export interface components {
             message: string;
             /** Evidence */
             evidence: string[];
+        };
+        /** GameTestUpdate */
+        GameTestUpdate: {
+            /** Candidate Sha256 */
+            candidate_sha256: string;
+            /**
+             * Status
+             * @enum {string}
+             */
+            status: "not_run" | "passed" | "failed";
         };
         /** HTTPValidationError */
         HTTPValidationError: {
@@ -556,7 +583,9 @@ export interface components {
             /** Build Detail */
             build_detail: string | null;
             candidate: components["schemas"]["CandidateArtifact"] | null;
-            verification: components["schemas"]["Verification"];
+            verification: components["schemas"]["SourceVerification"];
+            /** Game Test Recorded At */
+            game_test_recorded_at: string | null;
         };
         /** SourceCompileResult */
         SourceCompileResult: {
@@ -586,6 +615,21 @@ export interface components {
             code: string;
             /** Symbol */
             symbol: string;
+        };
+        /** SourceVerification */
+        SourceVerification: {
+            /**
+             * Build
+             * @default not_run
+             * @enum {string}
+             */
+            build: "not_run" | "failed" | "passed";
+            /**
+             * Game Test
+             * @default not_run
+             * @enum {string}
+             */
+            game_test: "not_run" | "passed" | "failed";
         };
         /** Target */
         Target: {
@@ -943,6 +987,41 @@ export interface operations {
                 };
                 content: {
                     "application/java-archive": string;
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    record_game_test_v1_inspections__job_id__game_test_post: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                job_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["GameTestUpdate"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["SourceCompatibilityReport"];
                 };
             };
             /** @description Validation Error */

@@ -55,3 +55,15 @@ test("a built candidate still shows game testing as pending", () => {
   assert.match(text, /Installable build: passed/);
   assert.match(text, /Game test: not run/);
 });
+
+
+test("the checklist identifies a recorded game test as owner-reported", () => {
+  const sample = report([], "candidate", {
+    verification: { build: "passed", game_test: "failed" },
+    game_test_recorded_at: "2026-12-09T15:13:00Z",
+  });
+  const text = summarizeSource(sample);
+  assert.match(text, /Installable build: passed/);
+  assert.match(text, /Game test: failed/);
+  assert.match(text, /Reported by the owner at 2026-12-09T15:13:00Z/);
+});

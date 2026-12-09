@@ -1,6 +1,7 @@
 "use client";
 
-import type { Job, SourceReport } from "@/lib/api";
+import { useState, type FormEvent } from "react";
+import { api, message, type Job, type SourceReport } from "@/lib/api";
 import { codeText, nextSteps, projectText, readinessText, summarizeSource } from "@/lib/source-checklist";
 import { CompareSource } from "./compare-source";
 import { ReleaseCheck } from "./release-check";
@@ -27,7 +28,34 @@ function Findings({ items, labels }: { items: Showing; labels: Record<string, st
   </li>)}</ul>;
 }
 
-export function SourceReportView({ jobId, report, comparisonOptions }: { jobId: string; report: SourceReport; comparisonOptions: Job[] }) {
+export function SourceReportView({ jobId, report, comparisonOptions, onReport }: {
+  jobId: string;
+  report: SourceReport;
+  comparisonOptions: Job[];
+  onReport: (report: SourceReport) => void;
+}) {
+  const [testStatus, setTestStatus] = useState(report.verification.game_test);
+  const [savingTest, setSavingTest] = useState(false);
+  const [testError, setTestError] = useState("");
+
+  async function saveGameTest(event: FormEvent<HTMLFormElement>) {
+    event.preventDefault();
+    if (!report.candidate) return;
+    setSavingTest(true);
+    setTestError("");
+    try {
+      onReport(await api<SourceReport>(`/inspections/${jobId}/game-test`, {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ status: testStatus, candidate_sha256: report.candidate.sha256 }),
+      }));
+    } catch (error) {
+      setTestError(message(error));
+    } finally {
+      setSavingTest(false);
+    }
+  }
+
   const analysis = report.source_analysis;
   const readiness = analysis.findings.filter((finding) => Object.hasOwn(readinessText, finding.code));
   const projectDetails = analysis.findings.filter((finding) => Object.hasOwn(projectText, finding.code));
@@ -63,10 +91,24 @@ export function SourceReportView({ jobId, report, comparisonOptions }: { jobId: 
     <section className="stack">
       <h3>Candidate build and game test</h3>
       <p>Build <strong>{report.verification.build.replaceAll("_", " ")}</strong>{report.build_detail && <> · {report.build_detail}</>}</p>
-      <p>Game test <strong>{report.verification.game_test.replaceAll("_", " ")}</strong></p>
-      {report.verification.build === "passed" && report.candidate && <div>
-        <a className={buttonClass()} href={`/api/v1/inspections/${jobId}/candidate`} download>Download candidate JAR</a>
-      </div>}
+      <p aria-live="polite">Game test <strong>{report.verification.game_test.replaceAll("_", " ")}</strong></p>
+      {report.game_test_recorded_at && <p className="muted">Reported by you on {new Date(report.game_test_recorded_at).toLocaleString()}.</p>}
+      {report.verification.build === "passed" && report.candidate && <>
+        <div><a className={buttonClass()} href={`/api/v1/inspections/${jobId}/candidate`} download>Download candidate JAR</a></div>
+        <form className="form" onSubmit={saveGameTest}>
+          <label className="field">Your Minecraft test result
+            <select value={testStatus} disabled={savingTest} onChange={(event) => setTestStatus(event.target.value as typeof testStatus)}>
+              <option value="not_run">Not run</option>
+              <option value="passed">Passed</option>
+              <option value="failed">Failed</option>
+            </select>
+          </label>
+          <div><Button variant="secondary" disabled={savingTest || testStatus === report.verification.game_test}>
+            {savingTest ? "Saving…" : "Save game test"}
+          </Button></div>
+          {testError && <p className="alert" role="alert">{testError}</p>}
+        </form>
+      </>}
     </section>
     {readiness.length > 0 && <section>
       <h3>What could block this backport</h3>

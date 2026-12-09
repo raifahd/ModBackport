@@ -180,3 +180,9 @@ Milestone one is in implementation and verification. The public release acceptan
 - The original candidate triggered a missing root `pack.mcmeta` warning. The builder now adds default Minecraft 1.17.1 pack metadata when a source ZIP omits it and preserves supplied metadata. The log also shows separate update-check and resource errors from the existing profile.
 - All 28 Python unit tests, Python compilation, and Git whitespace checks passed. Rebuilt the candidate image and verified both metadata cases with the real offline Forge builder. The rebuilt fixture has not been started in Minecraft yet.
 - The user confirmed Minecraft launched with the rebuilt fixture after the pack metadata fix. The original fixture also passed the new-world smoke test. The rebuilt fixture's world loading and a clean-profile run remain unverified.
+
+## 2026-12-09 · Owner-reported candidate game tests
+
+- The rebuilt fixture passed the client world-start smoke test in the user's existing Forge 37.1.1 profile. The local log confirms Forge discovered the rebuilt JAR, the integrated Minecraft 1.17.1 server started, and spawn preparation completed. The log contains no missing `pack.mcmeta` warning for the rebuilt JAR.
+- Added a private dashboard control for saving or correcting the owner's Minecraft test result. The API requires the SHA-256 of the candidate the owner tested. The report and checklist carry the separate game-test outcome and its recorded time. The fixture's smoke test does not set results for other candidates.
+- Passed 28 Python unit tests, five checklist and comparison tests, TypeScript, the production website build with Webpack, live contract parity and two Forge API integration tests. The latter covered owner access, origin checks, stale hashes, saving, correcting and clearing a result, and deletion. Desktop and mobile Chromium both downloaded a candidate, saved a result, and showed it after a reload. Automated isolated game tests remain open.

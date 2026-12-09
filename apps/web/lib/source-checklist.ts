@@ -75,6 +75,7 @@ export function summarizeSource(report: SourceReport): string {
     ] : []),
     "", `Installable build: ${report.verification.build.replaceAll("_", " ")}`,
     ...(report.build_detail ? [report.build_detail] : []),
-    `Game test: ${report.verification.game_test.replaceAll("_", " ")}`, "",
+    `Game test: ${report.verification.game_test.replaceAll("_", " ")}`,
+    ...(report.game_test_recorded_at ? [`Reported by the owner at ${report.game_test_recorded_at}`] : []), "",
   ].join("\n");
 }

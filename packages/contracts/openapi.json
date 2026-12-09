@@ -400,6 +400,56 @@
         }
       }
     },
+    "/v1/inspections/{job_id}/game-test": {
+      "post": {
+        "summary": "Record Game Test",
+        "operationId": "record_game_test_v1_inspections__job_id__game_test_post",
+        "parameters": [
+          {
+            "name": "job_id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid",
+              "title": "Job Id"
+            }
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/GameTestUpdate"
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/SourceCompatibilityReport"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
     "/v1/uploads/{upload_id}": {
       "delete": {
         "summary": "Remove",
@@ -835,6 +885,32 @@
           "evidence"
         ],
         "title": "Finding"
+      },
+      "GameTestUpdate": {
+        "properties": {
+          "candidate_sha256": {
+            "type": "string",
+            "maxLength": 64,
+            "minLength": 64,
+            "pattern": "^[0-9a-f]{64}$",
+            "title": "Candidate Sha256"
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "not_run",
+              "passed",
+              "failed"
+            ],
+            "title": "Status"
+          }
+        },
+        "type": "object",
+        "required": [
+          "candidate_sha256",
+          "status"
+        ],
+        "title": "GameTestUpdate"
       },
       "HTTPValidationError": {
         "properties": {
@@ -1428,7 +1504,19 @@
             ]
           },
           "verification": {
-            "$ref": "#/components/schemas/Verification"
+            "$ref": "#/components/schemas/SourceVerification"
+          },
+          "game_test_recorded_at": {
+            "anyOf": [
+              {
+                "type": "string",
+                "format": "date-time"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Game Test Recorded At"
           }
         },
         "type": "object",
@@ -1441,7 +1529,8 @@
           "compile_check",
           "build_detail",
           "candidate",
-          "verification"
+          "verification",
+          "game_test_recorded_at"
         ],
         "title": "SourceCompatibilityReport"
       },
@@ -1518,6 +1607,36 @@
           "symbol"
         ],
         "title": "SourceFinding"
+      },
+      "SourceVerification": {
+        "properties": {
+          "build": {
+            "type": "string",
+            "enum": [
+              "not_run",
+              "failed",
+              "passed"
+            ],
+            "title": "Build",
+            "default": "not_run"
+          },
+          "game_test": {
+            "type": "string",
+            "enum": [
+              "not_run",
+              "passed",
+              "failed"
+            ],
+            "title": "Game Test",
+            "default": "not_run"
+          }
+        },
+        "type": "object",
+        "required": [
+          "build",
+          "game_test"
+        ],
+        "title": "SourceVerification"
       },
       "Target": {
         "properties": {

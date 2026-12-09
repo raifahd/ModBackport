@@ -197,6 +197,8 @@ mandatory = true
                 created = response.json()
                 job_id = created["id"]
                 endpoint = f"inspections/{job_id}/candidate"
+                test_endpoint = f"inspections/{job_id}/game-test"
+                update_test = {"candidate_sha256": "0" * 64, "status": "passed"}
                 self.assertEqual(self.wait(owner, job_id)["status"], "completed")
                 report = owner.get(f"inspections/{job_id}/report").json()
                 self.assertEqual(report["official_release_lookup"]["status"], expected)
@@ -206,6 +208,7 @@ mandatory = true
                     self.assertTrue(report["build_detail"])
                     self.assertIsNone(report["candidate"])
                     self.assertEqual(owner.get(endpoint).status_code, 404)
+                    self.assertEqual(owner.post(test_endpoint, json=update_test).status_code, 404)
                     continue
                 self.assertEqual(report["verification"]["build"], "passed", report.get("build_detail"))
                 self.assertEqual(outsider.get(endpoint).status_code, 404)
@@ -218,8 +221,27 @@ mandatory = true
                 verify_candidate(download.content)
                 self.assertEqual(report["candidate"]["sha256"], sha256(download.content).hexdigest())
                 self.assertEqual(report["candidate"]["size"], len(download.content))
+                self.assertEqual(owner.post(test_endpoint, json=update_test).status_code, 409)
+                update_test["candidate_sha256"] = report["candidate"]["sha256"]
+                self.assertEqual(outsider.post(test_endpoint, json=update_test).status_code, 404)
+                self.assertEqual(anonymous.post(test_endpoint, json=update_test).status_code, 401)
+                self.assertEqual(owner.post(test_endpoint, json=update_test, headers={"Origin": "https://other.example"}).status_code, 403)
+                saved = owner.post(test_endpoint, json=update_test)
+                self.assertEqual(saved.status_code, 200, saved.text)
+                self.assertEqual(saved.json()["verification"], {"build": "passed", "game_test": "passed"})
+                self.assertEqual(saved.json()["candidate"], report["candidate"])
+                self.assertIsNotNone(saved.json()["game_test_recorded_at"])
+                self.assertEqual(owner.get(f"inspections/{job_id}/report").json(), saved.json())
+                self.assertEqual(owner.post(test_endpoint, json=update_test).json(), saved.json())
+                update_test["status"] = "failed"
+                self.assertEqual(owner.post(test_endpoint, json=update_test).json()["verification"]["game_test"], "failed")
+                update_test["status"] = "not_run"
+                cleared = owner.post(test_endpoint, json=update_test)
+                self.assertEqual(cleared.json()["verification"]["game_test"], "not_run")
+                self.assertIsNone(cleared.json()["game_test_recorded_at"])
                 self.assertEqual(owner.delete(f"uploads/{created['upload_id']}").status_code, 202)
                 self.assertEqual(owner.get(endpoint).status_code, 404)
+                self.assertEqual(owner.post(test_endpoint, json=update_test).status_code, 404)
                 key = storage.candidate_key(UUID(created["upload_id"]))
                 deadline = monotonic() + 10
                 while monotonic() < deadline:

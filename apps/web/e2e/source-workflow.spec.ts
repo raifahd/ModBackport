@@ -40,7 +40,7 @@ test("review, download and compare private source reports with compiler results"
   await expect(page.getByText(/Java compile check: failed → passed/)).toBeVisible();
 });
 
-test("download a reviewed candidate with game testing still pending", async ({ page }) => {
+test("download a reviewed candidate and record a manual game test", async ({ page }) => {
   test.skip(!fixtures || process.env.SOURCE_BUILD_ENABLED !== "true", "requires the optional candidate builder");
   test.setTimeout(120_000);
   await page.goto("/register");
@@ -61,4 +61,12 @@ test("download a reviewed candidate with game testing still pending", async ({ p
   const download = await downloadReady;
   expect(download.suggestedFilename()).toBe("modbackport-forge-1.17.1-candidate.jar");
   expect(await download.failure()).toBeNull();
+
+  await page.getByLabel("Your Minecraft test result").selectOption("passed");
+  await page.getByRole("button", { name: "Save game test" }).click();
+  await expect(page.getByText("Game test passed", { exact: true })).toBeVisible();
+  await expect(page.getByText(/Reported by you on/)).toBeVisible();
+  await page.reload();
+  await expect(page.getByText("Game test passed", { exact: true })).toBeVisible();
+  await expect(page.getByText(/Build passed/)).toBeVisible();
 });

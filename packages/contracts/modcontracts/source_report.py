@@ -1,3 +1,4 @@
+from datetime import datetime
 from typing import Literal
 
 from pydantic import Field
@@ -63,6 +64,13 @@ class CandidateArtifact(ReportModel):
     sha256: str
 
 
+GameTestStatus = Literal["not_run", "passed", "failed"]
+
+
+class SourceVerification(Verification):
+    game_test: GameTestStatus = "not_run"
+
+
 class SourceCompatibilityReport(ReportModel):
     schema_version: Literal[1] = 1
     target: Target = Field(default_factory=Target)
@@ -72,4 +80,5 @@ class SourceCompatibilityReport(ReportModel):
     compile_check: SourceCompileResult | None = None
     build_detail: str | None = None
     candidate: CandidateArtifact | None = None
-    verification: Verification = Field(default_factory=Verification)
+    verification: SourceVerification = Field(default_factory=SourceVerification)
+    game_test_recorded_at: datetime | None = None
