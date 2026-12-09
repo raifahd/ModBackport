@@ -297,12 +297,15 @@ mandatory = false
                 self.assertEqual(self.wait(owner, job["id"])["status"], "completed")
                 report = owner.get(f"{inspection}/report").json()
                 endpoint = f"{inspection}/recovered-source"
+                analysis_endpoint = f"{endpoint}/analysis"
                 self.assertIsNotNone(report["recovery_detail"])
                 self.assertEqual(report["verification"], {"build": "not_run", "game_test": "not_run"})
                 self.assertEqual(outsider.get(endpoint).status_code, 404)
+                self.assertEqual(outsider.post(analysis_endpoint).status_code, 404)
                 result = owner.get(endpoint)
                 if project == "testmod":
                     self.assertEqual(result.status_code, 404)
+                    self.assertEqual(owner.post(analysis_endpoint).status_code, 404)
                     self.assertIsNone(report["recovered_source"])
                     self.assertNotIn("recovering_source", [event["code"] for event in owner.get(f"{inspection}/events").json()])
                     continue
@@ -315,8 +318,26 @@ mandatory = false
                 with ZipFile(BytesIO(result.content)) as recovered:
                     self.assertIn(b"class CandidateProbe", recovered.read("src/main/java/example/CandidateProbe.java"))
                     self.assertIn("src/main/resources/META-INF/mods.toml", recovered.namelist())
+                self.assertEqual(owner.post(analysis_endpoint, headers={"Origin": "https://other.example"}).status_code, 403)
+                analysis = owner.post(analysis_endpoint)
+                self.assertEqual(analysis.status_code, 202, analysis.text)
+                source_job = analysis.json()
+                self.assertNotEqual(source_job["upload_id"], job["upload_id"])
+                source_path = f"inspections/{source_job['id']}/report"
+                self.assertEqual(self.wait(owner, source_job["id"])["status"], "completed")
+                self.assertEqual(outsider.get(source_path).status_code, 404)
+                source = owner.get(source_path).json()
+                self.assertIn("source_analysis", source)
+                self.assertEqual(source["input_evidence"]["sha256"], report["recovered_source"]["sha256"])
+                self.assertEqual(source["input_evidence"]["filename"], "reviewed-recovered-source.zip")
+                self.assertEqual(source["official_release_lookup"]["status"], "not_found_on_modrinth")
+                self.assertEqual(source["verification"], {"build": "not_run", "game_test": "not_run"})
                 self.assertEqual(owner.delete(f"uploads/{job['upload_id']}").status_code, 202)
                 self.assertEqual(owner.get(endpoint).status_code, 404)
+                self.assertEqual(owner.post(analysis_endpoint).status_code, 404)
+                self.assertEqual(owner.get(source_path).status_code, 200)
+                self.assertEqual(owner.delete(f"uploads/{source_job['upload_id']}").status_code, 202)
+                self.assertEqual(owner.get(source_path).status_code, 404)
                 key = storage.recovery_key(UUID(job["upload_id"]))
                 deadline = monotonic() + 10
                 while monotonic() < deadline:

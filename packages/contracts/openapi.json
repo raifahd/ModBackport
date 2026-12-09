@@ -444,6 +444,46 @@
         }
       }
     },
+    "/v1/inspections/{job_id}/recovered-source/analysis": {
+      "post": {
+        "summary": "Analyze Recovered Source",
+        "operationId": "analyze_recovered_source_v1_inspections__job_id__recovered_source_analysis_post",
+        "parameters": [
+          {
+            "name": "job_id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid",
+              "title": "Job Id"
+            }
+          }
+        ],
+        "responses": {
+          "202": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/JobCreated"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
     "/v1/inspections/{job_id}/game-test": {
       "post": {
         "summary": "Record Game Test",

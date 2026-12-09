@@ -1,5 +1,6 @@
 from datetime import timedelta
 from hashlib import sha256
+from io import BytesIO
 import re
 from typing import BinaryIO
 from uuid import UUID, uuid4
@@ -45,7 +46,7 @@ def missing() -> ApiError:
 
 def intake(
     owner: UUID, filename: str, stream: BinaryIO, project: str | None, consent: bool, compile_requested: bool = False,
-    build_requested: bool = False, recovery_requested: bool = False,
+    build_requested: bool = False, recovery_requested: bool = False, *, recovered_from: UUID | None = None,
 ) -> JobCreated:
     filename = re.sub(r"[\x00-\x1f\x7f]", "", filename.replace("\\", "/").rsplit("/", 1)[-1])[-255:]
     source_upload = filename.lower().endswith(".zip")
@@ -87,6 +88,10 @@ def intake(
     except (BotoCoreError, ClientError):
         raise ApiError(503, "storage_unavailable", "The private upload could not be stored. Try again shortly.") from None
     with Session.begin() as db:
+        if recovered_from is not None:
+            _, original = owned(db, owner, recovered_from, lock_upload=True)
+            if original.expires_at <= now():
+                raise missing()
         upload = db.get(Upload, upload_id, with_for_update=True)
         if upload is None or upload.state != "staged":
             raise ApiError(409, "upload_expired", "The upload session expired.")
@@ -236,28 +241,45 @@ def download_candidate(job_id: UUID, owner: Owner) -> Response:
     })
 
 
+def read_recovered_source(db, job: Job, upload: Upload) -> bytes:
+    stored = db.get(Report, job.id)
+    if not job.recovery_requested or stored is None:
+        raise missing()
+    recovered = CompatibilityReport.model_validate(stored.payload).recovered_source
+    if recovered is None:
+        raise missing()
+    return read_artifact(
+        storage.recovery_key(upload.id), recovered.size, recovered.sha256, RECOVERY_CAP,
+        code="recovered_source_unavailable", label="recovered source ZIP",
+    )
+
+
 @router.get("/inspections/{job_id}/recovered-source", response_class=Response, responses={
     200: {"content": {"application/zip": {"schema": {"type": "string", "format": "binary"}}}},
 })
 def download_recovered_source(job_id: UUID, owner: Owner) -> Response:
     with Session() as db:
         job, upload = owned(db, owner.id, job_id)
-        stored = db.get(Report, job.id)
-        if not job.recovery_requested or stored is None:
-            raise missing()
-        result = CompatibilityReport.model_validate(stored.payload)
-        if result.recovered_source is None:
-            raise missing()
-        key = storage.recovery_key(upload.id)
-    rate_limit("recovered-source-download", str(owner.id), 30)
-    data = read_artifact(
-        key, result.recovered_source.size, result.recovered_source.sha256, RECOVERY_CAP,
-        code="recovered_source_unavailable", label="recovered source ZIP",
-    )
+        rate_limit("recovered-source-download", str(owner.id), 30)
+        data = read_recovered_source(db, job, upload)
     return Response(data, media_type="application/zip", headers={
         "Content-Disposition": 'attachment; filename="modbackport-recovered-source.zip"',
         "X-Content-Type-Options": "nosniff",
     })
+
+
+@router.post("/inspections/{job_id}/recovered-source/analysis", status_code=202, dependencies=[Depends(origin)])
+def analyze_recovered_source(job_id: UUID, owner: Owner) -> JobCreated:
+    with Session() as db:
+        job, upload = owned(db, owner.id, job_id)
+        if not SOURCE_ANALYSIS_ENABLED:
+            raise ApiError(503, "source_analysis_unavailable", "Source ZIP analysis is unavailable on this installation.")
+        rate_limit("upload", str(owner.id), 10)
+        data = read_recovered_source(db, job, upload)
+        suffix = "-recovered-source.zip"
+        filename = upload.filename[:-4][:255 - len(suffix)] + suffix
+        project = job.project
+    return intake(owner.id, filename, BytesIO(data), project, consent=False, recovered_from=job_id)
 
 
 def read_artifact(

@@ -1,14 +1,34 @@
+import { useState } from "react";
 import { ReleaseCheck } from "./release-check";
-import type { JarReport } from "@/lib/api";
-import { buttonClass } from "./ui/button";
+import { api, message, type JarReport } from "@/lib/api";
+import { Button, buttonClass } from "./ui/button";
 
 function list(values: string[]) {
   return values.join(", ") || "No declaration found";
 }
 
-export function ReportView({ jobId, report }: { jobId: string; report: JarReport }) {
+export function ReportView({ jobId, report, onAnalyze }: {
+  jobId: string;
+  report: JarReport;
+  onAnalyze?: (job: { id: string }) => void;
+}) {
   const { input_evidence: input, metadata, official_release_lookup: lookup, verification } = report;
   const blockers = report.findings.filter((finding) => finding.severity === "error");
+  const [analyzing, setAnalyzing] = useState(false);
+  const [analysisError, setAnalysisError] = useState("");
+
+  async function analyzeSource() {
+    if (!onAnalyze) return;
+    setAnalyzing(true);
+    setAnalysisError("");
+    try {
+      onAnalyze(await api<{ id: string }>(`/inspections/${jobId}/recovered-source/analysis`, { method: "POST" }));
+    } catch (failure) {
+      setAnalysisError(message(failure));
+    } finally {
+      setAnalyzing(false);
+    }
+  }
   return <article className="panel stack report">
     <div><p className="eyebrow">Forge {report.target.forge} · Java {report.target.java}</p><h2>Compatibility report</h2></div>
     <section aria-label="Target assessment">
@@ -26,9 +46,14 @@ export function ReportView({ jobId, report }: { jobId: string; report: JarReport
     {report.recovery_detail && <section className="stack">
       <h3>Source recovery</h3>
       <p>{report.recovery_detail}</p>
-      {report.recovered_source && <div>
-        <a className={buttonClass()} href={`/api/v1/inspections/${jobId}/recovered-source`} download>Download recovered source ZIP</a>
-      </div>}
+      {report.recovered_source && <>
+        <div><a className={buttonClass()} href={`/api/v1/inspections/${jobId}/recovered-source`} download>Download recovered source ZIP</a></div>
+        {onAnalyze && <>
+          <p className="muted">Analysis creates its own private inspection with a separate expiry.</p>
+          <div><Button variant="secondary" onClick={analyzeSource} disabled={analyzing}>{analyzing ? "Starting analysis…" : "Analyze recovered source"}</Button></div>
+          {analysisError && <p className="alert" role="alert">{analysisError}</p>}
+        </>}
+      </>}
     </section>}
     <section>
       <h3>Metadata and dependencies</h3>
