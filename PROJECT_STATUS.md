@@ -249,3 +249,9 @@ Milestone one is in implementation and verification. The public release acceptan
 - The live API test recovered a trusted Forge JAR, analyzed its source and produced a private candidate without a second upload. It rejected a different account, an invalid origin, an unconfirmed review and a stale source digest. Build passed and game test remained **not run**. The separate candidate build and download regression test also passed.
 - Desktop and mobile Chromium passed the recovery, analysis, review and JAR download flow from one upload. The 34 worker unit tests, TypeScript, the Webpack production build, API contract export and trusted fixture recovery passed.
 - This path builds the reviewed source as supplied by recovery or source upload. Code that uses newer Minecraft or Forge APIs still needs a port. Automatic source adaptation, including the changes needed for Nemo’s Inventory Sorting, remains open.
+
+## 2026-12-09 · First automatic source adaptation
+
+- The local source analyzer can now write a review ZIP that replaces supported literal calls to newer Minecraft `ResourceLocation` factories with the 1.17.1 constructors. It reports the changed files and lines, keeps the original ZIP intact and preserves the licence notices and resources. Applying the rule to a private copy of the earlier FAUNA Engine source proposed eight edits in eight files.
+- The trusted test fixture contains a newer Minecraft API reference and no bundled API stubs. After recovery the Forge 37.1.1 Java 16 build failed on the original source. After adaptation the same offline builder produced a candidate JAR. The test checked its Java 16 class, Forge manifest and licence notice. Game test remains **not run**.
+- Passed all 16 source-tool tests, 34 worker unit tests and the offline recovery-to-build fixture. The optional Forge workflow now includes this fixture. Dashboard adaptation, additional API rules and the changes needed by Nemo’s Inventory Sorting remain open.

@@ -34,6 +34,8 @@ The command-line scanner reads an authorized local source directory or ZIP. It n
 
 An optional source compile check uses a separate disposable image with the fixed Java 16 compiler and trusted Forge classpath. The launcher passes the same bounded ZIP protocol. The compiler reads Java source in place, disables annotation processing, discards generated classes, and has no network, host mounts, or uploaded build scripts. Only an explicitly supplied public project ID or slug can be sent to Modrinth for a source report.
 
+The local source adaptation command requires authorization and writes a new review ZIP from a bounded input. It parses source without loading classes or running build scripts. Review and build permissions apply to the revised ZIP.
+
 ## Candidate build isolation
 
 Candidate builds are off by default. The trusted preparation image is the only build step that uses dependency repositories. Each reviewed ZIP is processed by a fresh networkless container with a non-root user, a read-only root, dropped capabilities, no host mounts or credentials, and limits on CPU, memory, processes, temporary storage, time and output. The build image has only the Java toolchain, staged dependencies, remapper and fixed builder. It does not invoke Gradle, uploaded scripts or annotation processors. Custom build hooks and bundled classes and JARs are blocked. The builder does not run the resulting mod.

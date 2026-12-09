@@ -27,6 +27,60 @@ class SourceAnalysisTests(unittest.TestCase):
     def run_tool(self, *args, check=True):
         return subprocess.run([*self.command, *map(str, args)], capture_output=True, text=True, check=check, timeout=20)
 
+    def test_adapt_resource_location_calls_in_a_reviewable_copy(self):
+        source = self.root / "original.zip"
+        output = self.root / "revised.zip"
+        java = br'''package example;
+import net.minecraft.resources.ResourceLocation;
+class Example {
+    ResourceLocation key = ResourceLocation.fromNamespaceAndPath("demo", "item");
+    ResourceLocation parsed = net.minecraft.resources.ResourceLocation.parse("demo:other");
+    ResourceLocation defaulted = ResourceLocation.withDefaultNamespace("stone");
+    ResourceLocation review = ResourceLocation./* Keep me */parse("demo:comment");
+    String literal = "ResourceLocation.parse(\"demo:comment\")";
+}
+'''
+        shadowed = b'''package example;
+import net.minecraft.resources.ResourceLocation;
+class Uncertain {
+    ResourceLocation convert(Other ResourceLocation) { return ResourceLocation.parse("demo:test"); }
+}
+'''
+        with ZipFile(source, "w") as archive:
+            archive.writestr("src/main/java/Example.java", java)
+            archive.writestr("src/main/java/Uncertain.java", shadowed)
+            archive.writestr("LICENSE", "fixture notice")
+            archive.writestr("src/main/resources/resource.txt", b"resource payload")
+        self.assertEqual(self.run_tool("adapt", source, output, check=False).returncode, 2)
+        result = json.loads(self.run_tool("adapt", "--authorized", source, output).stdout)
+        self.assertEqual({change["method"] for change in result["changes"]},
+                         {"fromNamespaceAndPath", "parse", "withDefaultNamespace"})
+        with ZipFile(output) as archive:
+            reviewed = archive.read("src/main/java/Example.java")
+            self.assertIn(b'new ResourceLocation("demo", "item")', reviewed)
+            self.assertIn(b'new net.minecraft.resources.ResourceLocation("demo:other")', reviewed)
+            self.assertIn(b'new ResourceLocation("minecraft", "stone")', reviewed)
+            self.assertIn(b'ResourceLocation./* Keep me */parse', reviewed)
+            self.assertIn(br'String literal = "ResourceLocation.parse(\"demo:comment\")";', reviewed)
+            self.assertEqual(archive.read("src/main/java/Uncertain.java"), shadowed)
+            self.assertEqual(archive.read("LICENSE"), b"fixture notice")
+            self.assertEqual(archive.read("src/main/resources/resource.txt"), b"resource payload")
+        with ZipFile(source) as archive:
+            self.assertEqual(archive.read("src/main/java/Example.java"), java)
+        self.assertEqual(self.run_tool("adapt", "--authorized", source, output, check=False).returncode, 1)
+        untouched = self.root / "unchanged.zip"
+        self.assertEqual(json.loads(self.run_tool("adapt", "--authorized", output, untouched).stdout), {"changes": []})
+        self.assertFalse(untouched.exists())
+
+    def test_adapt_rejects_unsafe_archive_without_publishing_a_zip(self):
+        source = self.root / "unsafe.zip"
+        output = self.root / "revised.zip"
+        with ZipFile(source, "w") as archive:
+            archive.writestr("Example.java", "class Example {}")
+            archive.writestr("../unsafe.txt", "invalid")
+        self.assertEqual(self.run_tool("adapt", "--authorized", source, output, check=False).returncode, 1)
+        self.assertFalse(output.exists())
+
     def build_index(self):
         sources = {
             "net/minecraft/world/level/Level.java": (

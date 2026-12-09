@@ -192,6 +192,7 @@ jobs:
           docker build --platform linux/amd64 -f services/worker/SourceRecovery.Dockerfile -t modbackport-source-recovery:local .
           python3 -m processor.source_recovery --authorized "$RUNNER_TEMP/recovery-fixture.jar" "$RUNNER_TEMP/recovery-fixture.zip"
           python3 tests/verify_recovery.py "$RUNNER_TEMP/recovery-fixture.zip"
+          python3 tests/verify_adaptation.py "$RUNNER_TEMP/modbackport-source-analysis/source-analysis.jar"
       - name: Check source analysis with the real Forge target index
         run: |
           docker run --rm --network none \

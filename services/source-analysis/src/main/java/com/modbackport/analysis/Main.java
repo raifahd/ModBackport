@@ -5,6 +5,7 @@ import java.io.IOException;
 import java.nio.charset.StandardCharsets;
 import java.nio.file.Files;
 import java.nio.file.Path;
+import java.nio.file.attribute.PosixFilePermissions;
 import java.util.Map;
 
 public final class Main {
@@ -61,6 +62,33 @@ public final class Main {
     }
 
     public static void main(String[] args) {
+        if (args.length == 4 && args[0].equals("adapt") && args[1].equals("--authorized")) {
+            try {
+                Path output = Path.of(args[3]).toAbsolutePath();
+                if (Files.exists(output)) {
+                    throw new IOException("Choose a new output path.");
+                }
+                Path temporary = Files.createTempDirectory(output.getParent(), ".modbackport-adapt-");
+                Path revised = temporary.resolve("revised.zip");
+                try {
+                    var result = new SourceAdaptation().adapt(Path.of(args[2]), revised);
+                    if (!result.changes().isEmpty()) {
+                        if (Files.getFileStore(revised).supportsFileAttributeView("posix")) {
+                            Files.setPosixFilePermissions(revised, PosixFilePermissions.fromString("rw-------"));
+                        }
+                        Files.move(revised, output);
+                    }
+                    System.out.println(new GsonBuilder().setPrettyPrinting().create().toJson(result));
+                } finally {
+                    Files.deleteIfExists(revised);
+                    Files.deleteIfExists(temporary);
+                }
+            } catch (IOException | IllegalArgumentException failure) {
+                System.err.println("Source adaptation: " + failure.getMessage());
+                System.exit(1);
+            }
+            return;
+        }
         if (args.length == 2 && (args[0].equals("scan-stdin") || args[0].equals("compile-stdin"))) {
             try {
                 if (args[0].equals("compile-stdin")) {
@@ -83,6 +111,7 @@ public final class Main {
             System.err.println("Usage: source-analysis index <classpath-file> <type-index>");
             System.err.println("       source-analysis scan <type-index> <source-directory-or-zip>");
             System.err.println("       source-analysis compile <classpath-file> <source-directory-or-zip>");
+            System.err.println("       source-analysis adapt --authorized <source-zip> <new-source-zip>");
             System.exit(2);
         }
         try {

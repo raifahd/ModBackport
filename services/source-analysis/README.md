@@ -94,6 +94,17 @@ PYTHONPATH=services/worker python3 -m processor.local_compile \
 
 The libraries are verified before staging. The isolated compiler receives the ZIP over stdin and disables annotation processing. This check writes a private report. Runtime packaging of additional dependencies is a separate build step.
 
+## Adapt supported Minecraft resource IDs
+
+With permission to change the source, run the analyzer on a source ZIP to create a new review ZIP and a list of changed calls.
+
+```sh
+java -jar services/source-analysis/target/source-analysis.jar adapt --authorized \
+    .modbackport-private/source.zip .modbackport-private/adapted.zip
+```
+
+This pass replaces selected calls to Minecraft’s newer `ResourceLocation` factories with the equivalent 1.17.1 constructors. It handles direct calls with string literals and an explicit import or fully qualified class name. Ambiguous names, calls that contain comments and unsupported calls stay for review. The command preserves the original ZIP and only writes an adapted ZIP when it applies a change. Review the revised source and run a Forge candidate build before testing it in the game.
+
 ## Build a reviewed Forge candidate locally
 
 Prepare the trusted candidate builder image. Check the publisher’s official Minecraft 1.17.1 releases and confirm that you can build the reviewed source and that its required notices are included. Use a new output path in the private workspace.
