@@ -1,0 +1,16 @@
+modLoader = "javafml"
+loaderVersion = "[37,38)"
+license = "MIT"
+
+[[mods]]
+modId = "modbackportsmoke"
+version = "1.0"
+displayName = "ModBackport Toolchain Smoke Fixture"
+description = "Trusted test fixture for the ModBackport Forge build environment."
+
+[[dependencies.modbackportsmoke]]
+modId = "minecraft"
+mandatory = true
+versionRange = "[1.17.1]"
+ordering = "NONE"
+side = "BOTH"

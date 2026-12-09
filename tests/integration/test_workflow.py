@@ -1,0 +1,195 @@
+import os
+from datetime import timedelta
+from io import BytesIO
+from time import monotonic, sleep
+import unittest
+from unittest.mock import patch
+from uuid import UUID, uuid4
+
+import httpx
+from sqlalchemy import func, select, update
+
+from fixtures import FORGE, archive, header
+from modbackport import storage
+from modbackport.config import PUBLIC_ORIGIN, UPLOAD_LIMIT
+from modbackport.db import Session, now
+from modbackport.errors import ApiError
+from modbackport.inspections import intake
+from modbackport.models import Job, LoginSession, Outbox, Report, Upload
+from processor.dispatcher import dispatch_pending, recover
+from processor.tasks import app, claim, update_job
+
+URL = os.getenv("API_TEST_URL", "http://api:8000") + "/v1/"
+
+
+class Workflow(unittest.TestCase):
+    def client(self):
+        client = httpx.Client(base_url=URL, headers={"Origin": PUBLIC_ORIGIN}, timeout=20)
+        self.addCleanup(client.close)
+        return client
+
+    def register(self, client):
+        credentials = {"email": f"{uuid4().hex}@example.com", "password": "correct long password"}
+        response = client.post("auth/register", json=credentials)
+        self.assertEqual(response.status_code, 201, response.text)
+        self.assertIn("HttpOnly", response.headers["set-cookie"])
+        self.assertNotIn("password", response.json())
+        return UUID(response.json()["id"]), credentials
+
+    def submit(self, client, data=None, project="testmod"):
+        result = client.post("inspections", data={"project": project}, files={"jar": ("fixture.jar", archive() if data is None else data)})
+        self.assertEqual(result.status_code, 202, result.text)
+        return result.json()
+
+    def wait(self, client, job_id):
+        deadline = monotonic() + 70
+        while monotonic() < deadline:
+            response = client.get(f"inspections/{job_id}")
+            self.assertEqual(response.status_code, 200, response.text)
+            job = response.json()
+            if job["status"] in ("failed", "completed"):
+                return job
+            sleep(1)
+        self.fail("Inspection did not reach a terminal state")
+
+    def test_real_workflow_and_owner_authorization(self):
+        owner, outsider = self.client(), self.client()
+        _, credentials = self.register(owner)
+        self.register(outsider)
+        self.assertEqual(owner.post("auth/logout").status_code, 204)
+        self.assertEqual(owner.get("account").status_code, 401)
+        self.assertEqual(owner.post("auth/login", json=credentials).status_code, 200)
+        created = self.submit(owner)
+        job_id, upload_id = created["id"], created["upload_id"]
+        for endpoint in (f"inspections/{job_id}", f"inspections/{job_id}/events", f"inspections/{job_id}/report"):
+            self.assertEqual(outsider.get(endpoint).status_code, 404)
+        self.assertEqual(outsider.delete(f"uploads/{upload_id}").status_code, 404)
+        self.assertEqual(self.wait(owner, job_id)["status"], "completed")
+        report = owner.get(f"inspections/{job_id}/report").json()
+        self.assertEqual(report["metadata"]["loader"], "forge")
+        self.assertEqual(report["verification"], {"build": "not_run", "game_test": "not_run"})
+        self.assertEqual(report["official_release_lookup"]["match_method"], "user_selected")
+        self.assertEqual(report["official_release_lookup"]["versions"][0]["channel"], "release")
+        codes = [event["code"] for event in owner.get(f"inspections/{job_id}/events").json()]
+        self.assertEqual(codes[0], "queued")
+        self.assertEqual(codes[-1], "report_ready")
+        app.send_task("modbackport.inspect", args=[job_id, 1], retry=False)
+        app.send_task("modbackport.inspect", args=[job_id, 1], retry=False)
+        sleep(2)
+        duplicate_events = [event["code"] for event in owner.get(f"inspections/{job_id}/events").json()]
+        self.assertEqual(duplicate_events, codes)
+        self.assertEqual(owner.delete(f"uploads/{upload_id}").status_code, 202)
+        self.assertEqual(owner.get(f"inspections/{job_id}/report").status_code, 404)
+
+    def test_report_explains_newer_forge_target_blockers(self):
+        client = self.client()
+        self.register(client)
+        metadata = (
+            FORGE.replace(b"[1.17.1,1.18)", b"[1.20.1,1.21)")
+            .replace(b"[37,)", b"[47.4.0,)")
+            + b'\n[[dependencies.testmod]]\nmodId = "faunaengine"\nmandatory = true\nversionRange = "[1.3,)"\n'
+        )
+        data = archive({"META-INF/mods.toml": metadata, "Mod.class": header(61)})
+        created = self.submit(client, data, project="")
+        job_id = created["id"]
+        self.assertEqual(self.wait(client, job_id)["status"], "completed")
+        response = client.get(f"inspections/{job_id}/report")
+        self.assertEqual(response.status_code, 200, response.text)
+        report = response.json()
+        findings = {finding["code"]: finding for finding in report["findings"]}
+        expected = {"minecraft_target_excluded", "forge_target_excluded", "java_class_version"}
+        self.assertEqual({code for code, finding in findings.items() if finding["severity"] == "error"}, expected)
+        self.assertEqual(findings["required_mods"]["evidence"], ["faunaengine [1.3,)"])
+        self.assertEqual(report["metadata"]["java_target_headers"], {
+            "above_target_count": 1, "examples": [{"path": "Mod.class", "major": 61}],
+        })
+        self.assertEqual(report["official_release_lookup"]["reason"], "project_not_specified")
+
+    def test_expired_session_bad_credentials_and_origin(self):
+        owner = self.client()
+        uid, credentials = self.register(owner)
+        with Session.begin() as db:
+            db.execute(update(LoginSession).where(LoginSession.user_id == uid).values(expires_at=now() - timedelta(seconds=5)))
+        self.assertEqual(owner.get("account").status_code, 401)
+        self.assertEqual(owner.post("auth/login", headers={"Origin": "https://other.example"}, json=credentials).status_code, 403)
+        result = owner.post("auth/login", json={**credentials, "password": "a wrong long password"})
+        self.assertEqual(result.status_code, 401)
+        self.assertEqual(set(result.json()), {"code", "message", "request_id"})
+
+    def test_size_invalid_signature_and_malformed_zip(self):
+        client = self.client()
+        self.register(client)
+        self.assertEqual(client.post("inspections", files={"jar": ("large.jar", b"PK\x03\x04" + bytes(UPLOAD_LIMIT))}).status_code, 413)
+        self.assertEqual(client.post("inspections", files={"jar": ("invalid.jar", b"plain text")}).status_code, 415)
+        created = self.submit(client, archive()[:-20])
+        failed = self.wait(client, created["id"])
+        self.assertEqual((failed["status"], failed["error_code"]), ("failed", "invalid_archive"))
+
+    def test_storage_and_database_failures_do_not_enqueue(self):
+        client = self.client()
+        owner, _ = self.register(client)
+        with patch.object(storage, "BUCKET", "does-not-exist-inspection-test"):
+            with self.assertRaises(ApiError) as caught:
+                intake(owner, "sample.jar", BytesIO(archive()), None, False)
+        self.assertEqual(caught.exception.code, "storage_unavailable")
+        with patch("modbackport.inspections.event", side_effect=RuntimeError("test transaction failure")):
+            with self.assertRaisesRegex(RuntimeError, "test transaction failure"):
+                intake(owner, "sample.jar", BytesIO(archive()), None, False)
+        with Session() as db:
+            rows = db.scalars(select(Upload).where(Upload.owner_id == owner)).all()
+            self.assertEqual([row.state for row in rows], ["staged", "staged"])
+            self.assertEqual(db.scalar(select(func.count()).select_from(Job).where(Job.owner_id == owner)), 0)
+            self.assertEqual(db.scalar(select(func.count()).select_from(Outbox).join(Job).where(Job.owner_id == owner)), 0)
+
+    def test_duplicate_delivery_crash_and_fencing(self):
+        client = self.client()
+        owner, _ = self.register(client)
+        upload_id = uuid4()
+        with Session.begin() as db:
+            db.add(Upload(id=upload_id, owner_id=owner, filename="leased.jar", object_key=str(upload_id), size=3, sha256="0" * 64, state="ready", expires_at=now() + timedelta(hours=1)))
+            db.flush()
+            job = Job(owner_id=owner, upload_id=upload_id)
+            db.add(job)
+            db.flush()
+            job_id = job.id
+        self.assertIsNotNone(claim(job_id, 1))
+        self.assertIsNone(claim(job_id, 1))
+        with Session.begin() as db:
+            db.execute(update(Job).where(Job.id == job_id).values(lease_until=now() - timedelta(seconds=1)))
+        self.assertFalse(update_job(job_id, 1, upload_id, invalid="stale_attempt"))
+        recover()
+        with Session.begin() as db:
+            row = db.get(Job, job_id)
+            self.assertEqual(row.status, "retrying")
+            db.execute(update(Outbox).where(Outbox.job_id == job_id).values(next_attempt=now() + timedelta(hours=1)))
+        self.assertIsNone(claim(job_id, 1))
+        self.assertIsNotNone(claim(job_id, 2))
+        self.assertFalse(update_job(job_id, 1, upload_id, invalid="stale_attempt"))
+        self.assertTrue(update_job(job_id, 2, upload_id, invalid="test_terminal"))
+        with Session() as db:
+            self.assertEqual(db.get(Job, job_id).error_code, "test_terminal")
+            self.assertIsNone(db.get(Report, job_id))
+
+    def test_dispatch_retry_keeps_job_and_outbox_durable(self):
+        client = self.client()
+        owner, _ = self.register(client)
+        upload_id = uuid4()
+        with Session.begin() as db:
+            db.add(Upload(id=upload_id, owner_id=owner, filename="queued.jar", object_key=str(upload_id), size=3, sha256="0" * 64, state="ready", expires_at=now() + timedelta(hours=1)))
+            db.flush()
+            job = Job(owner_id=owner, upload_id=upload_id)
+            db.add(job)
+            db.flush()
+            job_id = job.id
+            row = Outbox(job_id=job_id, next_attempt=now() - timedelta(hours=1))
+            db.add(row)
+            db.flush()
+            outbox_id = row.id
+            with patch.object(app, "send_task", side_effect=ConnectionError("simulated broker interruption")):
+                dispatch_pending(db)
+        with Session() as db:
+            state = db.get(Outbox, outbox_id)
+            self.assertEqual(state.attempts, 1)
+            self.assertIsNone(state.sent_at)
+            self.assertGreater(state.next_attempt, now() - timedelta(seconds=3))
+            self.assertEqual(db.get(Job, job_id).status, "queued")

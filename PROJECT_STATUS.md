@@ -1,0 +1,57 @@
+# Project status
+
+## 2026-12-09 · Architecture review
+
+| Area | Status | Evidence |
+| --- | --- | --- |
+| Workspace and layout | Prepared | No existing ModBackport directory found in the workspace scan. Created the service directory layout under `/home/fahd/ModBackport`. |
+| Architecture, schema and API | Proposed for review | [ARCHITECTURE.md](ARCHITECTURE.md) |
+| Milestone one and test plan | Proposed for review | [DEVELOPMENT.md](DEVELOPMENT.md) |
+| Threat model and privacy | Proposed for review | [SECURITY.md](SECURITY.md) |
+| Forge target toolchain | Documented baseline | Official Forge documentation confirms Java 16 and lists `1.17.1-37.1.1` as recommended. Exact image pins and a trusted fixture build are pending. |
+| Website, accounts, uploads, worker, lookup, inspector and reports | Pending | Application implementation and verification follow architecture review. |
+| Backport execution, patch generation and decompilation | Future | Outside milestone one. |
+
+Next step is review of the service boundaries, database design, lookup privacy defaults and milestone one acceptance criteria.
+
+## Milestone one implementation
+
+- Audited the verified root and read all five project documents. The service directories were empty and Git had not been initialized. Ran `git init -b main`.
+- Stage A added the Compose topology, Python image and settings, storage adapter, database models and initial Alembic migration. `docker compose config --quiet` and Python compile checks passed. Compose startup verification is pending Docker daemon access.
+- Stage B added FastAPI account routes, Argon2id, opaque revocable sessions, Redis throttling, origin checks and typed errors. Python compile checks passed. Live authentication awaits the integration environment.
+- Attempted `docker compose up --build --wait`. The Docker daemon socket returned permission denied. This session also cannot resolve PyPI or Forge Maven.
+- Stages C–F added bounded intake and private S3 writes, durable outbox delivery, fenced worker updates, expiry cleanup, the isolated parser and launcher, Modrinth lookup and report models. Python compile checks and Compose configuration validation passed. Runtime checks are tracked below.
+- Stage G added the responsive Next.js site under `apps/web`, including real account forms, dashboard, release lookup, upload, progress, report, deletion and sign-out. The same-origin route handler streams uploads and forwards session cookies.
+- Added the versioned Pydantic report models and frontend type snapshot. The snapshot was generated from the Python model declarations in this session. The standard OpenAPI export and TypeScript generator are wired and still need a run against live FastAPI.
+- Added deterministic Modrinth fixtures, real-service workflow and fault tests, and Playwright desktop and mobile workflows. Files are under `tests` and `apps/web/e2e`.
+- Added the separate trusted Forge fixture and checksum-guarded preparation in `infra/forge`. Source documentation confirms the MDK SHA-1, the Java 16 baseline and the Gradle 7.2 distribution checksums. The fixture pins Temurin 16.0.2+7, ForgeGradle 5.1.77, Forge 37.1.1 and Mojang 1.17.1 mappings.
+
+### Verification results
+
+| Workstream | Command or check | Result |
+| --- | --- | --- |
+| Stage A | `docker compose config --quiet` and equivalent with the test override and profile | Passed for both configurations. |
+| Stages A–F | `python3 -m compileall -q services packages tests` | Passed. |
+| Stage D | `PYTHONPATH=services/worker:tests python3 -m unittest discover -s tests/unit -v` | 11 tests passed. This covers archive fixtures, the parser CLI protocol and launcher pipe bounds. The container isolation controls still need a Docker run. |
+| Stage E | `python3 -m unittest check_modrinth -v` with the project paths on `PYTHONPATH` | Blocked by missing `httpx`. |
+| Stage G | Strict TypeScript check of the application source with locally available React and Node declarations and temporary Next.js module declarations | Passed. The full Next.js build and generated framework type check are pending dependency installation. |
+| Stage G | `npm --prefix apps/web install --package-lock-only --ignore-scripts` with limited retries | Blocked by npm registry DNS resolution and an incomplete offline cache. The npm and Python transitive lockfiles remain pending. |
+| Stage G | `npm --prefix apps/web run test:e2e` | Blocked by missing Playwright dependencies. |
+| Docker integration | `docker compose up --build --wait`, parser image build and test profile integration run | Docker daemon returned permission denied. The full register-to-report workflow, real-service fault tests and sandbox deployment checks remain unverified. |
+| Forge toolchain | `sh -n infra/forge/prepare.sh` | Passed. Forge Maven DNS failed during MDK download and Docker access blocked `docker build --platform linux/amd64 -t modbackport-forge-smoke infra/forge`. Inspecting the downloaded MDK, locking transitive dependencies and compiling the fixture remain pending. |
+
+Milestone one is in implementation and verification. The public release acceptance criteria remain open until the stack, browser workflows, isolation and trusted Forge build pass in an environment with daemon and registry access.
+
+## 2026-12-09 · Report findings follow-up
+
+- A user ran Book of Dragons 1.4.2 through the dashboard and shared the completed job log and structured report. The report showed class format 61 and the required Minecraft, Forge and FAUNA Engine ranges. This confirms one user-observed upload-to-report run. The release lookup was skipped because no project was supplied.
+- Added numeric hard Maven range checks for required Minecraft and Forge declarations in `services/worker/processor/version_ranges.py` and `reporting.py`. The dashboard now shows detected blockers at the top and explains skipped Modrinth checks in `apps/web/components/report.tsx`. Reports stored before this change keep their original findings.
+- `PYTHONPATH=services/worker:tests python3 -m unittest discover -s tests/unit -v` passed all 14 tests. This includes the exclusion ranges from the user’s report, inclusive and exclusive endpoints, disjoint ranges, and unsupported declarations. `python3 -m compileall -q services packages tests` and `docker compose config --quiet` passed.
+- Added integration coverage for a synthetic JAR with the same kinds of requirements and a browser assertion that a report with no known blocker still labels runtime compatibility unverified. Docker daemon access remains denied in this session. The new integration and browser checks are pending.
+- The updated frontend report passed the limited TypeScript check with local React and Node declarations and temporary Next.js module declarations. Test Compose configuration validation passed. Running the integration profile still returned Docker socket permission denied.
+
+## 2026-12-09 · Java class-file evidence
+
+- The sandbox parser now chooses the appropriate entry for each class under standard Java 16 multi-release JAR lookup. It no longer counts a newer base entry when Java 16 would choose an eligible replacement. It counts the selected files with newer class formats and includes up to 20 example paths in the private report. Older reports still render without this optional evidence.
+- Updated the report model, frontend types and Java details in the dashboard. A local OpenJDK `JarFile` check configured to use Java 16 lookup selected the same fixture entries as the parser.
+- All 17 local unit tests passed using `PYTHONPATH=services/worker:tests python3 -m unittest discover -s tests/unit`. Python compilation, both Compose configurations, and the limited frontend TypeScript check passed. The Docker integration run still returned permission denied. Browser and Forge build verification are pending.

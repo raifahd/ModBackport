@@ -1,0 +1,27 @@
+# Security and privacy
+
+## Accounts and access
+
+Use Argon2id password hashing and rotating, opaque sessions. Store only a digest of each random session token. Send the token in an HttpOnly cookie with Secure enabled in production and a restrictive SameSite setting. Verify the configured request origin on state-changing browser requests. Apply generic authentication errors and rate limits to login, registration, lookup and upload operations. Use same-origin routing and enforce ownership in the API for each upload, job, event and report.
+
+## Untrusted archives
+
+The API streams upload bytes and never runs user input. The inspection sandbox receives one object as read-only input and has no network, secrets, Docker socket or host mounts. Run as a non-root user with dropped capabilities, a read-only root filesystem and bounded CPU, memory, process count, temporary storage and wall-clock time. A narrowly scoped launcher controls the disposable job sandbox, separate from the public API and Celery task credentials. The production launcher must pass a deployment test for these controls before public uploads are enabled.
+
+Read only bounded archive entries in place. Reject malformed and encrypted archives, unsafe paths, ambiguous duplicate entries and inputs that exceed configured size, compression-ratio, metadata or entry-count limits. Sanitize metadata for display and cap worker output. Uploaded classes, scripts and Gradle plugins are never loaded by the inspection workflow.
+
+Future builds and game tests use a separate disposable execution pool under equivalent controls. A trusted dependency preparation step verifies and stages permitted dependencies. Untrusted execution receives no network or reusable writeable caches.
+
+## Storage, licences and outbound requests
+
+Keep uploads and reports private by default. Use server-generated object keys, separate scoped storage credentials, TLS and documented retention. Delete or expire objects and clean up incomplete writes, and prevent deletion races from publishing new results after access has been revoked. Owner-visible events contain bounded, sanitized details. Application logs exclude session tokens, signed URLs and uploaded code.
+
+Query only the configured Modrinth endpoint. Never dereference arbitrary URLs supplied by users or found in archived metadata. Disclose the outbound project identifier or opted-in SHA-512 lookup. Send neither the JAR contents nor private metadata to Modrinth. Use licence fields as evidence and require a separate rights check before generating or distributing a patch, build artefact or decompiled output. Store private input outside public search indexes.
+
+## Development launcher
+
+Compose starts a dedicated local launcher that has Docker control and no network connection. The API and Celery orchestrator receive no Docker socket. Only the worker mounts the private launcher Unix socket, and the launcher accepts a single bounded archive byte stream with no caller-controlled paths, image names or commands. It starts a fresh parser container without credentials, mounts or writable storage. It bounds its input, output and time, and removes children on completion or launcher restart.
+
+The launcher is a trusted Docker control-plane component. For a hosted deployment, operate it against a dedicated worker daemon that has no unrelated workloads and verify the parser container's isolation before accepting public uploads. The development MinIO credential has local administrative privileges. Configure scoped credentials for hosted storage. The API groups IP-based limits by the connected peer. Behind the development proxy this is an aggregate limit, and login and upload also have per-account limits. An internet deployment needs a rate-limiting ingress with trusted client addressing.
+
+The worker skips nested JAR contents. Startup and integration claims require a Compose run with a reachable Docker daemon. [Project status](PROJECT_STATUS.md)

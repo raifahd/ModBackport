@@ -1,0 +1,180 @@
+from datetime import timedelta
+from hashlib import sha256
+import re
+from typing import BinaryIO
+from uuid import UUID, uuid4
+
+from botocore.exceptions import BotoCoreError, ClientError
+from fastapi import APIRouter, Depends, Query, Request
+from pydantic import BaseModel
+from sqlalchemy import select, tuple_
+from starlette.concurrency import run_in_threadpool
+from starlette.datastructures import UploadFile
+from starlette.formparsers import MultiPartException
+
+from modcontracts.report import CompatibilityReport
+from . import storage
+from .auth import Owner, origin, rate_limit
+from .config import RETENTION_DAYS, UPLOAD_LIMIT
+from .db import Session, now
+from .errors import ApiError
+from .jobs import EventView, JobPage, JobView, event
+from .models import Event, Job, Outbox, Report, Upload
+
+router = APIRouter()
+PROJECT = re.compile(r"[A-Za-z0-9_-]{1,64}")
+MULTIPART_LIMIT = UPLOAD_LIMIT + 65536
+
+
+class JobCreated(BaseModel):
+    id: UUID
+    upload_id: UUID
+
+
+def missing() -> ApiError:
+    return ApiError(404, "not_found", "The requested resource was not found.")
+
+
+def intake(owner: UUID, filename: str, stream: BinaryIO, project: str | None, consent: bool) -> JobCreated:
+    filename = re.sub(r"[\x00-\x1f\x7f]", "", filename.replace("\\", "/").rsplit("/", 1)[-1])[-255:]
+    if not filename.lower().endswith(".jar") or stream.read(4) != b"PK\x03\x04":
+        raise ApiError(415, "unsupported_archive", "Choose a JAR archive containing at least one entry.")
+    stream.seek(0)
+    size = 0
+    digest = sha256()
+    while block := stream.read(1024 * 1024):
+        size += len(block)
+        if size > UPLOAD_LIMIT:
+            raise ApiError(413, "upload_too_large", "The JAR exceeds the upload limit.")
+        digest.update(block)
+    stream.seek(0)
+    upload_id = uuid4()
+    key = f"uploads/{upload_id}"
+    with Session.begin() as db:
+        db.add(Upload(id=upload_id, owner_id=owner, object_key=key, filename=filename, size=size, sha256=digest.hexdigest(), state="staged", expires_at=now() + timedelta(hours=1)))
+    try:
+        storage.put(key, stream, size)
+    except (BotoCoreError, ClientError):
+        raise ApiError(503, "storage_unavailable", "The private upload could not be stored. Try again shortly.") from None
+    with Session.begin() as db:
+        upload = db.get(Upload, upload_id, with_for_update=True)
+        if upload is None or upload.state != "staged":
+            raise ApiError(409, "upload_expired", "The upload session expired.")
+        upload.state = "ready"
+        upload.expires_at = now() + timedelta(days=RETENTION_DAYS)
+        job = Job(owner_id=owner, upload_id=upload_id, project=project, hash_consent=consent)
+        db.add(job)
+        db.flush()
+        db.add(Outbox(job_id=job.id))
+        event(db, job, "queued", "Private upload stored and inspection queued.")
+        return JobCreated(id=job.id, upload_id=upload_id)
+
+
+class LimitMultipart:
+    def __init__(self, app):
+        self.app = app
+
+    async def __call__(self, scope, receive, send):
+        if scope["type"] != "http" or scope["path"] != "/v1/inspections" or scope["method"] != "POST":
+            await self.app(scope, receive, send)
+            return
+        total = 0
+
+        async def limited_receive():
+            nonlocal total
+            message = await receive()
+            total += len(message.get("body", b""))
+            if total > MULTIPART_LIMIT:
+                scope.setdefault("state", {})["upload_limit_reached"] = True
+                raise MultiPartException("Upload limit reached")
+            return message
+
+        await self.app(scope, limited_receive, send)
+
+
+@router.post("/inspections", status_code=202, dependencies=[Depends(origin)], openapi_extra={
+    "requestBody": {"required": True, "content": {"multipart/form-data": {"schema": {"type": "object", "required": ["jar"], "properties": {
+        "jar": {"type": "string", "format": "binary"}, "project": {"type": "string"}, "hash_consent": {"type": "boolean"},
+    }}}}}
+})
+async def create(request: Request, owner: Owner) -> JobCreated:
+    await run_in_threadpool(rate_limit, "upload", str(owner.id), 10)
+    length = request.headers.get("content-length", "")
+    if length.isdigit() and len(length) < 20 and int(length) > MULTIPART_LIMIT:
+        raise ApiError(413, "upload_too_large", "The upload exceeds the request limit.")
+    if not request.headers.get("content-type", "").lower().startswith("multipart/form-data;"):
+        raise ApiError(415, "unsupported_media", "Send a multipart JAR upload.")
+    try:
+        async with request.form(max_files=1, max_fields=2, max_part_size=256) as form:
+            jar, project, consent = form.get("jar"), form.get("project") or None, form.get("hash_consent", "false")
+            if not isinstance(jar, UploadFile) or not jar.filename:
+                raise ApiError(422, "missing_jar", "Select a JAR file.")
+            if project is not None and (not isinstance(project, str) or not PROJECT.fullmatch(project)):
+                raise ApiError(422, "invalid_project", "Enter a Modrinth project ID or slug.")
+            if consent not in ("true", "false"):
+                raise ApiError(422, "invalid_consent", "Choose whether to allow hash lookup.")
+            return await run_in_threadpool(intake, owner.id, jar.filename, jar.file, project, consent == "true")
+    except Exception:
+        if getattr(request.state, "upload_limit_reached", False):
+            raise ApiError(413, "upload_too_large", "The upload exceeds the request limit.") from None
+        raise
+
+
+def visible(owner: UUID):
+    return select(Job, Upload).join(Upload, Job.upload_id == Upload.id).where(Job.owner_id == owner, Upload.state == "ready", Upload.expires_at > now())
+
+
+def owned(db, owner: UUID, job_id: UUID) -> tuple[Job, Upload]:
+    row = db.execute(visible(owner).where(Job.id == job_id)).one_or_none()
+    if row is None:
+        raise missing()
+    return tuple(row)
+
+
+def view(job: Job, upload: Upload) -> JobView:
+    return JobView(id=job.id, upload_id=job.upload_id, filename=upload.filename, status=job.status, stage=job.stage, attempt=job.attempt, error_code=job.error_code, created_at=job.created_at, updated_at=job.updated_at)
+
+
+@router.get("/inspections")
+def history(owner: Owner, cursor: UUID | None = None, limit: int = Query(20, ge=1, le=100)) -> JobPage:
+    with Session() as db:
+        query = visible(owner.id)
+        if cursor:
+            previous, _ = owned(db, owner.id, cursor)
+            query = query.where(tuple_(Job.created_at, Job.id) < (previous.created_at, previous.id))
+        rows = db.execute(query.order_by(Job.created_at.desc(), Job.id.desc()).limit(limit + 1)).all()
+        return JobPage(items=[view(*row) for row in rows[:limit]], next_cursor=rows[limit - 1][0].id if len(rows) > limit else None)
+
+
+@router.get("/inspections/{job_id}")
+def status(job_id: UUID, owner: Owner) -> JobView:
+    with Session() as db:
+        return view(*owned(db, owner.id, job_id))
+
+
+@router.get("/inspections/{job_id}/events")
+def events(job_id: UUID, owner: Owner, after: int = Query(0, ge=0)) -> list[EventView]:
+    with Session() as db:
+        owned(db, owner.id, job_id)
+        rows = db.scalars(select(Event).where(Event.job_id == job_id, Event.sequence > after).order_by(Event.sequence).limit(100))
+        return [EventView.model_validate(row, from_attributes=True) for row in rows]
+
+
+@router.get("/inspections/{job_id}/report")
+def report(job_id: UUID, owner: Owner) -> CompatibilityReport:
+    with Session() as db:
+        owned(db, owner.id, job_id)
+        stored = db.get(Report, job_id)
+        if stored is None:
+            raise ApiError(409, "report_unavailable", "This inspection has no report available.")
+        return CompatibilityReport.model_validate(stored.payload)
+
+
+@router.delete("/uploads/{upload_id}", status_code=202, dependencies=[Depends(origin)])
+def remove(upload_id: UUID, owner: Owner) -> None:
+    with Session.begin() as db:
+        upload = db.scalar(select(Upload).where(Upload.id == upload_id, Upload.owner_id == owner.id).with_for_update())
+        if upload is None:
+            raise missing()
+        upload.state = "deleting"
+        upload.expires_at = now()

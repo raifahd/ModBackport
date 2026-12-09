@@ -1,0 +1,28 @@
+services:
+  mock-modrinth:
+    build:
+      context: .
+      dockerfile: services/api/Dockerfile
+    image: modbackport-backend:local
+    command: [python, /tests/mock_modrinth.py]
+    volumes: ["./tests:/tests:ro"]
+  api:
+    environment:
+      MODRINTH_BASE: http://mock-modrinth:8080/v2
+  worker:
+    environment:
+      MODRINTH_BASE: http://mock-modrinth:8080/v2
+  integration:
+    extends:
+      file: infra/compose/services.yaml
+      service: api
+    profiles: [test]
+    environment:
+      PYTHONPATH: /app/api:/app/worker:/app/contracts:/tests
+      API_TEST_URL: http://api:8000
+      MODRINTH_BASE: http://mock-modrinth:8080/v2
+    working_dir: /tests
+    volumes: ["./tests:/tests:ro"]
+    entrypoint: [python, -m, unittest, discover, -s, /tests/integration, -v]
+    healthcheck:
+      disable: true
