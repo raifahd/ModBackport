@@ -5,7 +5,7 @@ from typing import BinaryIO
 from uuid import UUID, uuid4
 
 from botocore.exceptions import BotoCoreError, ClientError
-from fastapi import APIRouter, Depends, Query, Request
+from fastapi import APIRouter, Depends, Query, Request, Response
 from pydantic import BaseModel
 from sqlalchemy import select, tuple_
 from starlette.concurrency import run_in_threadpool
@@ -14,9 +14,10 @@ from starlette.formparsers import MultiPartException
 
 from modcontracts.report import CompatibilityReport
 from modcontracts.source_report import SourceCompatibilityReport
+from processor.candidate_builder import CANDIDATE_CAP
 from . import storage
 from .auth import Owner, origin, rate_limit
-from .config import RETENTION_DAYS, SOURCE_ANALYSIS_ENABLED, SOURCE_COMPILE_ENABLED, UPLOAD_LIMIT
+from .config import RETENTION_DAYS, SOURCE_ANALYSIS_ENABLED, SOURCE_BUILD_ENABLED, SOURCE_COMPILE_ENABLED, UPLOAD_LIMIT
 from .db import Session, now
 from .errors import ApiError
 from .jobs import EventView, JobPage, JobView, event
@@ -38,6 +39,7 @@ def missing() -> ApiError:
 
 def intake(
     owner: UUID, filename: str, stream: BinaryIO, project: str | None, consent: bool, compile_requested: bool = False,
+    build_requested: bool = False,
 ) -> JobCreated:
     filename = re.sub(r"[\x00-\x1f\x7f]", "", filename.replace("\\", "/").rsplit("/", 1)[-1])[-255:]
     source_upload = filename.lower().endswith(".zip")
@@ -49,6 +51,12 @@ def intake(
         raise ApiError(422, "compile_requires_source", "The Java compile check requires a source ZIP.")
     if compile_requested and not SOURCE_COMPILE_ENABLED:
         raise ApiError(503, "source_compile_unavailable", "The Java compile check is unavailable on this installation.")
+    if build_requested and not source_upload:
+        raise ApiError(422, "build_requires_source", "A candidate build requires a reviewed source ZIP.")
+    if build_requested and compile_requested:
+        raise ApiError(422, "choose_build_or_compile", "Choose a Java compile check or a candidate build.")
+    if build_requested and not SOURCE_BUILD_ENABLED:
+        raise ApiError(503, "source_build_unavailable", "Candidate builds are unavailable on this installation.")
     if not (source_upload or filename.lower().endswith(".jar")) or stream.read(4) != b"PK\x03\x04":
         raise ApiError(415, "unsupported_archive", "Choose a JAR or source ZIP containing at least one entry.")
     stream.seek(0)
@@ -74,7 +82,7 @@ def intake(
             raise ApiError(409, "upload_expired", "The upload session expired.")
         upload.state = "ready"
         upload.expires_at = now() + timedelta(days=RETENTION_DAYS)
-        job = Job(owner_id=owner, upload_id=upload_id, project=project, hash_consent=consent, compile_requested=compile_requested)
+        job = Job(owner_id=owner, upload_id=upload_id, project=project, hash_consent=consent, compile_requested=compile_requested, build_requested=build_requested)
         db.add(job)
         db.flush()
         db.add(Outbox(job_id=job.id))
@@ -106,7 +114,7 @@ class LimitMultipart:
 
 @router.post("/inspections", status_code=202, dependencies=[Depends(origin)], openapi_extra={
     "requestBody": {"required": True, "content": {"multipart/form-data": {"schema": {"type": "object", "required": ["jar"], "properties": {
-        "jar": {"type": "string", "format": "binary"}, "project": {"type": "string"}, "hash_consent": {"type": "boolean"}, "compile_check": {"type": "boolean"},
+        "jar": {"type": "string", "format": "binary"}, "project": {"type": "string"}, "hash_consent": {"type": "boolean"}, "compile_check": {"type": "boolean"}, "build_reviewed": {"type": "boolean"},
     }}}}}
 })
 async def create(request: Request, owner: Owner) -> JobCreated:
@@ -117,7 +125,7 @@ async def create(request: Request, owner: Owner) -> JobCreated:
     if not request.headers.get("content-type", "").lower().startswith("multipart/form-data;"):
         raise ApiError(415, "unsupported_media", "Send a multipart archive upload.")
     try:
-        async with request.form(max_files=1, max_fields=3, max_part_size=256) as form:
+        async with request.form(max_files=1, max_fields=4, max_part_size=256) as form:
             jar, project, consent = form.get("jar"), form.get("project") or None, form.get("hash_consent", "false")
             if not isinstance(jar, UploadFile) or not jar.filename:
                 raise ApiError(422, "missing_jar", "Select a JAR or source ZIP.")
@@ -128,8 +136,11 @@ async def create(request: Request, owner: Owner) -> JobCreated:
             compile_check = form.get("compile_check", "false")
             if compile_check not in ("true", "false"):
                 raise ApiError(422, "invalid_compile_check", "Choose whether to check Java compilation.")
+            build_reviewed = form.get("build_reviewed", "false")
+            if build_reviewed not in ("true", "false"):
+                raise ApiError(422, "invalid_build_review", "Confirm that you reviewed the exact ZIP and checked its licence and official releases.")
             return await run_in_threadpool(
-                intake, owner.id, jar.filename, jar.file, project, consent == "true", compile_check == "true",
+                intake, owner.id, jar.filename, jar.file, project, consent == "true", compile_check == "true", build_reviewed == "true",
             )
     except Exception:
         if getattr(request.state, "upload_limit_reached", False):
@@ -186,6 +197,36 @@ def report(job_id: UUID, owner: Owner) -> CompatibilityReport | SourceCompatibil
             raise ApiError(409, "report_unavailable", "This inspection has no report available.")
         model = SourceCompatibilityReport if upload.filename.lower().endswith(".zip") else CompatibilityReport
         return model.model_validate(stored.payload)
+
+
+@router.get("/inspections/{job_id}/candidate", response_class=Response, responses={
+    200: {"content": {"application/java-archive": {"schema": {"type": "string", "format": "binary"}}}},
+})
+def download_candidate(job_id: UUID, owner: Owner) -> Response:
+    with Session() as db:
+        job, upload = owned(db, owner.id, job_id)
+        stored = db.get(Report, job.id)
+        if not job.build_requested or stored is None:
+            raise missing()
+        result = SourceCompatibilityReport.model_validate(stored.payload)
+        if result.verification.build != "passed" or result.candidate is None:
+            raise missing()
+        key = storage.candidate_key(upload.id)
+    rate_limit("candidate-download", str(owner.id), 30)
+    try:
+        stream = storage.client().get_object(Bucket=storage.BUCKET, Key=key)["Body"]
+        try:
+            data = stream.read(CANDIDATE_CAP + 1)
+        finally:
+            stream.close()
+        if len(data) > CANDIDATE_CAP or len(data) != result.candidate.size or sha256(data).hexdigest() != result.candidate.sha256:
+            raise ValueError("candidate_integrity")
+    except (BotoCoreError, ClientError, ValueError, OSError):
+        raise ApiError(503, "candidate_unavailable", "The private candidate could not be downloaded. Try again shortly.") from None
+    return Response(data, media_type="application/java-archive", headers={
+        "Content-Disposition": 'attachment; filename="modbackport-forge-1.17.1-candidate.jar"',
+        "X-Content-Type-Options": "nosniff",
+    })
 
 
 @router.delete("/uploads/{upload_id}", status_code=202, dependencies=[Depends(origin)])

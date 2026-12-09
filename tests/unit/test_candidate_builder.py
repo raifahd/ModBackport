@@ -1,0 +1,65 @@
+from pathlib import Path
+from tempfile import TemporaryDirectory
+import unittest
+
+from fixtures import archive
+from processor.candidate_builder import BuildProblem, stage
+
+ROOT = "reviewed-mod/"
+MANIFEST = b"""modLoader = "javafml"
+loaderVersion = "[37,38)"
+license = "MIT"
+[[mods]]
+modId = "testmod"
+version = "1"
+displayName = "Fixture"
+[[dependencies.testmod]]
+modId = "minecraft"
+mandatory = true
+versionRange = "[1.17.1]"
+"""
+
+
+def source_zip(manifest=MANIFEST, extra=None):
+    return archive({
+        ROOT + "src/main/java/example/Mod.java": b"package example; class Mod {}",
+        ROOT + "src/main/resources/META-INF/mods.toml": manifest,
+        ROOT + "src/main/resources/assets/testmod/text.txt": b"resource",
+        ROOT + "build.gradle": b"throw new GradleException('must never run')",
+        ROOT + "LICENSE": b"MIT licence text",
+        **(extra or {}),
+    })
+
+
+class CandidateSourceTest(unittest.TestCase):
+    def stage(self, data):
+        directory = TemporaryDirectory()
+        self.addCleanup(directory.cleanup)
+        return stage(data, Path(directory.name))
+
+    def test_stage_only_selected_inputs(self):
+        java, resources = self.stage(source_zip())
+        self.assertEqual([path.name for path in java], ["Mod.java"])
+        self.assertEqual((resources / "assets/testmod/text.txt").read_bytes(), b"resource")
+        self.assertEqual((resources / "LICENSE").read_bytes(), b"MIT licence text")
+        self.assertFalse((resources.parent / "build.gradle").exists())
+
+    def test_target_licence_and_dependency_blockers(self):
+        for manifest, message in (
+            (MANIFEST.replace(b"[37,38)", b"[47,)"), "excludes 37"),
+            (MANIFEST.replace(b'license = "MIT"\n', b""), "Declare the licence"),
+            (MANIFEST.replace(b'version = "1"', b'version = "${version}"'), "Gradle placeholders"),
+            (MANIFEST.replace(b'"minecraft"', b'"externalmod"'), "Required dependency externalmod"),
+        ):
+            with self.subTest(message=message), self.assertRaisesRegex(BuildProblem, message):
+                self.stage(source_zip(manifest))
+
+    def test_module_loader_and_hooks_blockers(self):
+        for path, message in (
+            ("another/src/main/java/Other.java", "one Forge module"),
+            (ROOT + "src/main/resources/fabric.mod.json", "only the Forge module"),
+            (ROOT + "src/main/resources/META-INF/accesstransformer.cfg", "custom build"),
+            (ROOT + "src/main/resources/example.class", "bundled classes"),
+        ):
+            with self.subTest(path=path), self.assertRaisesRegex(BuildProblem, message):
+                self.stage(source_zip(extra={path: b"ignored content"}))

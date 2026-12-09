@@ -5,7 +5,7 @@ const resources = [
   /^auth\/(register|login|logout)$/,
   /^account$/,
   /^modrinth\/projects\/[A-Za-z0-9_-]{1,64}$/,
-  /^inspections(?:\/[a-f0-9-]{36}(?:\/(?:events|report))?)?$/,
+  /^inspections(?:\/[a-f0-9-]{36}(?:\/(?:events|report|candidate))?)?$/,
   /^uploads\/[a-f0-9-]{36}$/,
 ];
 
@@ -32,7 +32,7 @@ async function proxy(request: NextRequest, context: { params: Promise<{ path: st
     const base = process.env.API_ORIGIN ?? "http://localhost:8000";
     const response = await fetch(new URL(`/v1/${path}${request.nextUrl.search}`, base), options);
     const returned = new Headers({ "Cache-Control": "no-store" });
-    for (const key of ["content-type", "retry-after", "x-request-id"]) {
+    for (const key of ["content-type", "content-disposition", "x-content-type-options", "retry-after", "x-request-id"]) {
       const value = response.headers.get(key);
       if (value) returned.set(key, value);
     }

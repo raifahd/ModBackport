@@ -11,5 +11,5 @@ COPY fixture/ /smoke/
 RUN chown -R 10001:10001 /smoke
 USER 10001:10001
 RUN java -version && /opt/mdk/gradlew --no-daemon --version \
-    && /opt/mdk/gradlew --no-daemon -p /smoke clean build exportAnalysisClasspath \
+    && /opt/mdk/gradlew --no-daemon -p /smoke clean build exportAnalysisClasspath exportCandidateToolchain \
     && test -s /smoke/build/libs/modbackport-smoke-1.0.jar

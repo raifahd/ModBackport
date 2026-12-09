@@ -1,14 +1,17 @@
 import os
 from datetime import timedelta
+from hashlib import sha256
 from io import BytesIO
 from time import monotonic, sleep
 import unittest
 from unittest.mock import patch
 from uuid import UUID, uuid4
 
+from botocore.exceptions import ClientError
 import httpx
 from sqlalchemy import func, select, update
 
+from candidate_fixture import candidate_zip
 from fixtures import FORGE, archive, header
 from modbackport import storage
 from modbackport.config import PUBLIC_ORIGIN, UPLOAD_LIMIT
@@ -16,8 +19,9 @@ from modbackport.db import Session, now
 from modbackport.errors import ApiError
 from modbackport.inspections import intake
 from modbackport.models import Job, LoginSession, Outbox, Report, Upload
-from processor.dispatcher import dispatch_pending, recover
+from processor.dispatcher import clean_expired, dispatch_pending, recover
 from processor.tasks import app, claim, update_job
+from verify_candidate import verify_candidate
 
 URL = os.getenv("API_TEST_URL", "http://api:8000") + "/v1/"
 
@@ -179,6 +183,55 @@ mandatory = true
                 if expected == "failed":
                     self.assertEqual(check["diagnostics"][0]["file"], "project/src/main/java/Probe.java")
                     self.assertIn("modbackportMissingMember", check["diagnostics"][0]["message"])
+
+    @unittest.skipUnless(os.getenv("SOURCE_BUILD_ENABLED", "").lower() == "true", "candidate builder is disabled")
+    def test_private_candidate_build_and_download(self):
+        owner, outsider, anonymous = self.client(), self.client(), self.client()
+        self.register(owner)
+        self.register(outsider)
+        files = {"jar": ("reviewed.zip", candidate_zip(), "application/zip")}
+        for project, expected in (("testmod", "found"), ("unavailable", "unavailable"), ("other", "not_found_on_modrinth")):
+            with self.subTest(project=project):
+                response = owner.post("inspections", data={"project": project, "build_reviewed": "true"}, files=files)
+                self.assertEqual(response.status_code, 202, response.text)
+                created = response.json()
+                job_id = created["id"]
+                endpoint = f"inspections/{job_id}/candidate"
+                self.assertEqual(self.wait(owner, job_id)["status"], "completed")
+                report = owner.get(f"inspections/{job_id}/report").json()
+                self.assertEqual(report["official_release_lookup"]["status"], expected)
+                self.assertEqual(report["verification"]["game_test"], "not_run")
+                if project != "other":
+                    self.assertEqual(report["verification"]["build"], "not_run")
+                    self.assertTrue(report["build_detail"])
+                    self.assertIsNone(report["candidate"])
+                    self.assertEqual(owner.get(endpoint).status_code, 404)
+                    continue
+                self.assertEqual(report["verification"]["build"], "passed", report.get("build_detail"))
+                self.assertEqual(outsider.get(endpoint).status_code, 404)
+                self.assertEqual(anonymous.get(endpoint).status_code, 401)
+                download = owner.get(endpoint)
+                self.assertEqual(download.status_code, 200)
+                self.assertEqual(download.headers["content-type"], "application/java-archive")
+                self.assertIn("attachment", download.headers["content-disposition"])
+                self.assertEqual(download.headers["cache-control"], "no-store")
+                verify_candidate(download.content)
+                self.assertEqual(report["candidate"]["sha256"], sha256(download.content).hexdigest())
+                self.assertEqual(report["candidate"]["size"], len(download.content))
+                self.assertEqual(owner.delete(f"uploads/{created['upload_id']}").status_code, 202)
+                self.assertEqual(owner.get(endpoint).status_code, 404)
+                key = storage.candidate_key(UUID(created["upload_id"]))
+                deadline = monotonic() + 10
+                while monotonic() < deadline:
+                    clean_expired()
+                    try:
+                        storage.client().head_object(Bucket=storage.BUCKET, Key=key)
+                    except ClientError as removed:
+                        self.assertEqual(removed.response["ResponseMetadata"]["HTTPStatusCode"], 404)
+                        break
+                    sleep(0.2)
+                else:
+                    self.fail("Candidate remained in private storage after deletion")
 
     def test_expired_session_bad_credentials_and_origin(self):
         owner = self.client()

@@ -25,7 +25,7 @@ class LauncherTests(unittest.TestCase):
                 exchange(process, b"")
 
     def test_socket_separates_source_requests_from_jar_requests(self):
-        for marker, mode in ((b"", "jar"), (b"S", "source"), (b"C", "compile")):
+        for marker, mode in ((b"", "jar"), (b"S", "source"), (b"C", "compile"), (b"B", "build")):
             with self.subTest(mode=mode):
                 connection = Mock()
                 connection.makefile.return_value = BytesIO(marker + b"PKfixture")
@@ -57,3 +57,27 @@ class LauncherTests(unittest.TestCase):
         self.assertIn("--cap-drop=ALL", command)
         self.assertNotIn("--volume", command)
         self.assertEqual(cleanup.call_args.args[0][:3], ["docker", "rm", "-f"])
+
+    def test_candidate_uses_bounded_temporary_storage_and_disposable_image(self):
+        with patch("processor.launcher.BUILD_ENABLED", False):
+            with self.assertRaisesRegex(RuntimeError, "parser_unavailable"):
+                run_parser(b"PKfixture", mode="build")
+        process = Mock()
+        process.wait.return_value = 0
+        process.poll.return_value = 0
+        manager = MagicMock()
+        manager.__enter__.return_value = process
+        with (
+            patch("processor.launcher.BUILD_ENABLED", True),
+            patch("processor.launcher.subprocess.Popen", return_value=manager) as popen,
+            patch("processor.launcher.subprocess.run"),
+            patch("processor.launcher.exchange", return_value=b"JPKfixture") as exchange,
+        ):
+            self.assertEqual(run_parser(b"PKfixture", mode="build"), b"JPKfixture")
+        command = popen.call_args.args[0]
+        self.assertEqual(command[-1], "modbackport-candidate-builder:local")
+        for flag in ("--network=none", "--pull=never", "--rm", "--read-only", "--cap-drop=ALL", "--user=10002:10002"):
+            self.assertIn(flag, command)
+        self.assertTrue(any(flag.startswith("--tmpfs=/tmp:") and "noexec" in flag for flag in command))
+        self.assertFalse(any(flag.startswith(("--mount", "--volume", "--env")) for flag in command))
+        self.assertEqual(exchange.call_args.kwargs, {"timeout": 50, "limit": 16 * 1024 * 1024 + 1})

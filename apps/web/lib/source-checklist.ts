@@ -73,6 +73,8 @@ export function summarizeSource(report: SourceReport): string {
         return `- ${item.severity}${location}: ${item.message}`;
       }),
     ] : []),
-    "", "Installable build: not run", "Game test: not run", "",
+    "", `Installable build: ${report.verification.build.replaceAll("_", " ")}`,
+    ...(report.build_detail ? [report.build_detail] : []),
+    `Game test: ${report.verification.game_test.replaceAll("_", " ")}`, "",
   ].join("\n");
 }

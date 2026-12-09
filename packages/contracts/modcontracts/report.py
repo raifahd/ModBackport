@@ -98,7 +98,7 @@ class Finding(ReportModel):
 
 
 class Verification(ReportModel):
-    build: Literal["not_run"] = "not_run"
+    build: Literal["not_run", "failed", "passed"] = "not_run"
     game_test: Literal["not_run"] = "not_run"
 
 

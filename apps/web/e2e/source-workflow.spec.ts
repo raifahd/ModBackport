@@ -39,3 +39,26 @@ test("review, download and compare private source reports with compiler results"
   await expect(page.getByText(/1 no longer reported/)).toBeVisible();
   await expect(page.getByText(/Java compile check: failed → passed/)).toBeVisible();
 });
+
+test("download a reviewed candidate with game testing still pending", async ({ page }) => {
+  test.skip(!fixtures || process.env.SOURCE_BUILD_ENABLED !== "true", "requires the optional candidate builder");
+  test.setTimeout(120_000);
+  await page.goto("/register");
+  await page.getByLabel("Email address").fill(`${randomUUID()}@example.com`);
+  await page.getByLabel("Password").fill("a long browser test passphrase");
+  await page.getByRole("button", { name: "Create account" }).click();
+
+  await page.getByLabel("Analyze Java source").check();
+  await page.getByLabel("Java source ZIP").setInputFiles(`${fixtures}/candidate.zip`);
+  await page.getByLabel("Modrinth project").fill("other");
+  await page.getByLabel(/I reviewed this ZIP/).check();
+  await page.getByRole("button", { name: "Build candidate" }).click();
+
+  await expect(page.getByText(/Build passed/)).toBeVisible({ timeout: 90_000 });
+  await expect(page.getByText("Game test not run", { exact: true })).toBeVisible();
+  const downloadReady = page.waitForEvent("download");
+  await page.getByRole("link", { name: "Download candidate JAR" }).click();
+  const download = await downloadReady;
+  expect(download.suggestedFilename()).toBe("modbackport-forge-1.17.1-candidate.jar");
+  expect(await download.failure()).toBeNull();
+});

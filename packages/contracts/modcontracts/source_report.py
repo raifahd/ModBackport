@@ -58,6 +58,11 @@ class SourceCompileResult(ReportModel):
     diagnostics: list[CompileDiagnostic]
 
 
+class CandidateArtifact(ReportModel):
+    size: int
+    sha256: str
+
+
 class SourceCompatibilityReport(ReportModel):
     schema_version: Literal[1] = 1
     target: Target = Field(default_factory=Target)
@@ -65,4 +70,6 @@ class SourceCompatibilityReport(ReportModel):
     source_analysis: SourceAnalysis
     official_release_lookup: Lookup | None = None
     compile_check: SourceCompileResult | None = None
+    build_detail: str | None = None
+    candidate: CandidateArtifact | None = None
     verification: Verification = Field(default_factory=Verification)

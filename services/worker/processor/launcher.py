@@ -1,4 +1,4 @@
-"""Local IPC broker that selects one of two fixed sandbox images."""
+"""Local IPC broker for the fixed inspection and candidate build images."""
 import json
 import os
 import selectors
@@ -10,15 +10,17 @@ from uuid import uuid4
 
 LIMIT = 32 * 1024 * 1024
 OUTPUT = 1024 * 1024
+BUILD_OUTPUT = 16 * 1024 * 1024 + 1
 PATH = "/ipc/parser.sock"
 SOURCE_ENABLED = os.environ.get("SOURCE_ANALYSIS_ENABLED", "false").lower() == "true"
 COMPILE_ENABLED = SOURCE_ENABLED and os.environ.get("SOURCE_COMPILE_ENABLED", "false").lower() == "true"
-ParserMode = Literal["jar", "source", "compile"]
+BUILD_ENABLED = SOURCE_ENABLED and os.environ.get("SOURCE_BUILD_ENABLED", "false").lower() == "true"
+ParserMode = Literal["jar", "source", "compile", "build"]
 LABEL = "com.modbackport.parser=" + os.environ.get("COMPOSE_PROJECT", "modbackport")
 
 
 def run_parser(data: bytes, *, mode: ParserMode = "jar") -> bytes:
-    if (mode == "source" and not SOURCE_ENABLED) or (mode == "compile" and not COMPILE_ENABLED):
+    if not {"jar": True, "source": SOURCE_ENABLED, "compile": COMPILE_ENABLED, "build": BUILD_ENABLED}[mode]:
         raise RuntimeError("parser_unavailable")
     name = f"modbackport-parser-{uuid4().hex}"
     command = [
@@ -27,7 +29,12 @@ def run_parser(data: bytes, *, mode: ParserMode = "jar") -> bytes:
         "--security-opt=no-new-privileges", "--user=10002:10002",
         "--log-driver=none",
     ]
-    if mode == "compile":
+    if mode == "build":
+        command.extend([
+            "--memory=896m", "--memory-swap=896m", "--cpus=1.5", "--pids-limit=48",
+            "--tmpfs=/tmp:rw,nosuid,nodev,noexec,size=224m,mode=1777", "modbackport-candidate-builder:local",
+        ])
+    elif mode == "compile":
         command.extend([
             "--memory=768m", "--memory-swap=768m", "--cpus=1.5", "--pids-limit=48",
             "--tmpfs=/tmp:rw,nosuid,nodev,noexec,size=40m,mode=1777", "modbackport-source-compiler:local",
@@ -39,11 +46,11 @@ def run_parser(data: bytes, *, mode: ParserMode = "jar") -> bytes:
         ])
     else:
         command.extend(["--memory=128m", "--memory-swap=128m", "--cpus=0.5", "--pids-limit=24", "modbackport-parser:local"])
-    timeout = {"jar": 20, "source": 28, "compile": 35}[mode]
+    timeout = {"jar": 20, "source": 28, "compile": 35, "build": 50}[mode]
     try:
         with subprocess.Popen(command, stdin=subprocess.PIPE, stdout=subprocess.PIPE, stderr=subprocess.DEVNULL) as process:
             try:
-                output = exchange(process, data, timeout=timeout)
+                output = exchange(process, data, timeout=timeout, limit=BUILD_OUTPUT if mode == "build" else OUTPUT)
                 if process.wait(timeout=1) == 0 and output:
                     return output
             finally:
@@ -54,8 +61,9 @@ def run_parser(data: bytes, *, mode: ParserMode = "jar") -> bytes:
     raise RuntimeError("parser_unavailable")
 
 
-def exchange(process: subprocess.Popen[bytes], data: bytes, *, timeout: int = 20) -> bytes:
+def exchange(process: subprocess.Popen[bytes], data: bytes, *, timeout: int = 20, limit: int | None = None) -> bytes:
     assert process.stdin is not None and process.stdout is not None
+    limit = OUTPUT if limit is None else limit
     deadline = monotonic() + timeout
     remaining = memoryview(data)
     output = bytearray()
@@ -82,11 +90,11 @@ def exchange(process: subprocess.Popen[bytes], data: bytes, *, timeout: int = 20
                         selector.unregister(key.fileobj)
                         process.stdin.close()
                 else:
-                    chunk = os.read(key.fd, min(65536, OUTPUT + 1 - len(output)))
+                    chunk = os.read(key.fd, min(65536, limit + 1 - len(output)))
                     if not chunk:
                         selector.unregister(key.fileobj)
                     output.extend(chunk)
-                    if len(output) > OUTPUT:
+                    if len(output) > limit:
                         raise ValueError("parser_output_limit")
     return bytes(output)
 
@@ -95,7 +103,8 @@ def handle(connection: socket.socket) -> None:
     connection.settimeout(8)
     with connection.makefile("rb") as request:
         marker = request.read(1)
-        mode: ParserMode = "source" if marker == b"S" else "compile" if marker == b"C" else "jar"
+        modes: dict[bytes, ParserMode] = {b"S": "source", b"C": "compile", b"B": "build"}
+        mode = modes.get(marker, "jar")
         prefix = marker if mode == "jar" else b""
         data = prefix + request.read(LIMIT + 1 - len(prefix))
         if len(data) > LIMIT:

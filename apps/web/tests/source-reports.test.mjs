@@ -9,6 +9,7 @@ function report(findings, sha256, extra = {}) {
   return {
     input_evidence: { filename: "mod-source.zip", sha256 },
     target: { minecraft: "1.17.1", forge: "37.1.1", java: 16 },
+    verification: { build: "not_run", game_test: "not_run" },
     source_analysis: { parsedFiles: 3, unparsedFiles: 0, findingCount: findings.length, findings, limitations: [] },
     ...extra,
   };
@@ -45,5 +46,12 @@ test("an exported checklist distinguishes Java compilation from an installable b
   assert.match(text, /Modrinth target releases/);
   assert.match(text, /Java compile check: passed/);
   assert.match(text, /Installable build: not run/);
+  assert.match(text, /Game test: not run/);
+});
+
+test("a built candidate still shows game testing as pending", () => {
+  const sample = report([], "candidate", { verification: { build: "passed", game_test: "not_run" } });
+  const text = summarizeSource(sample);
+  assert.match(text, /Installable build: passed/);
   assert.match(text, /Game test: not run/);
 });

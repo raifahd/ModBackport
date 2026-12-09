@@ -55,10 +55,15 @@ def clean_expired() -> None:
     with Session.begin() as db:
         db.execute(delete(LoginSession).where(LoginSession.expires_at <= now()))
         candidates = db.scalars(select(Upload).where(Upload.expires_at <= now()).order_by(Upload.expires_at).limit(10).with_for_update(skip_locked=True)).all()
+        cleanup = []
         for upload in candidates:
             upload.state = "deleting"
-    for candidate in candidates:
+            had_build = db.scalar(select(Job.id).where(Job.upload_id == upload.id, Job.build_requested).limit(1))
+            cleanup.append((upload, bool(had_build)))
+    for candidate, had_build in cleanup:
         try:
+            if had_build:
+                storage.delete(storage.candidate_key(candidate.id))
             storage.delete(candidate.object_key)
         except Exception as error:
             log.warning("cleanup_failed upload_id=%s error_type=%s", candidate.id, type(error).__name__)

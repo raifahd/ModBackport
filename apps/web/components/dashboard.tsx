@@ -10,9 +10,10 @@ import { UploadForm } from "./upload-form";
 
 const active = (job: Job) => ["queued", "running", "retrying"].includes(job.status);
 
-export function Dashboard({ sourceAnalysisEnabled, sourceCompileEnabled }: {
+export function Dashboard({ sourceAnalysisEnabled, sourceCompileEnabled, sourceBuildEnabled }: {
   sourceAnalysisEnabled: boolean;
   sourceCompileEnabled: boolean;
+  sourceBuildEnabled: boolean;
 }) {
   const [history, setHistory] = useState<JobPage>();
   const [selected, setSelected] = useState<string>();
@@ -46,7 +47,7 @@ export function Dashboard({ sourceAnalysisEnabled, sourceCompileEnabled }: {
   if (!history) return error ? <div className="stack"><p role="alert" className="alert">{error}</p><div><Button onClick={refresh}>Try again</Button></div></div> : <p role="status" className="muted">Loading your inspections…</p>;
   return <div className="dashboard">
     <aside className="stack">
-      <UploadForm sourceAnalysisEnabled={sourceAnalysisEnabled} sourceCompileEnabled={sourceCompileEnabled} onCreate={(job) => { setSelected(job.id); void refresh(); }} />
+      <UploadForm sourceAnalysisEnabled={sourceAnalysisEnabled} sourceCompileEnabled={sourceCompileEnabled} sourceBuildEnabled={sourceBuildEnabled} onCreate={(job) => { setSelected(job.id); void refresh(); }} />
       <section className="panel">
         <h2>Inspection history</h2>
         {history.items.length === 0 && <p className="muted">Your inspections will appear here.</p>}
@@ -120,7 +121,7 @@ function Inspection({ id, sourceComparisons, onStatus, onDelete }: {
   }, [id, reload]);
 
   async function remove() {
-    if (!job || !window.confirm("Delete this private upload and its inspection report?")) return;
+    if (!job || !window.confirm("Delete this private upload and its results?")) return;
     setDeleting(true);
     try {
       await api(`/uploads/${job.upload_id}`, { method: "DELETE" });
@@ -143,6 +144,6 @@ function Inspection({ id, sourceComparisons, onStatus, onDelete }: {
       {events.length > 0 && <details open><summary>Inspection log</summary><ul>{events.map((event) => <li key={event.sequence}>{event.message}</li>)}</ul></details>}
       {job && <div><Button variant="secondary" onClick={remove} disabled={deleting}>{deleting ? "Deleting…" : "Delete upload"}</Button></div>}
     </section>
-    {report && ("source_analysis" in report ? <SourceReportView report={report} comparisonOptions={sourceComparisons} /> : <ReportView report={report} />)}
+    {report && ("source_analysis" in report ? <SourceReportView jobId={id} report={report} comparisonOptions={sourceComparisons} /> : <ReportView report={report} />)}
   </div>;
 }

@@ -4,7 +4,7 @@ import type { Job, SourceReport } from "@/lib/api";
 import { codeText, nextSteps, projectText, readinessText, summarizeSource } from "@/lib/source-checklist";
 import { CompareSource } from "./compare-source";
 import { ReleaseCheck } from "./release-check";
-import { Button } from "./ui/button";
+import { Button, buttonClass } from "./ui/button";
 
 function downloadChecklist(report: SourceReport) {
   const url = URL.createObjectURL(new Blob([summarizeSource(report)], { type: "text/plain;charset=utf-8" }));
@@ -27,7 +27,7 @@ function Findings({ items, labels }: { items: Showing; labels: Record<string, st
   </li>)}</ul>;
 }
 
-export function SourceReportView({ report, comparisonOptions }: { report: SourceReport; comparisonOptions: Job[] }) {
+export function SourceReportView({ jobId, report, comparisonOptions }: { jobId: string; report: SourceReport; comparisonOptions: Job[] }) {
   const analysis = report.source_analysis;
   const readiness = analysis.findings.filter((finding) => Object.hasOwn(readinessText, finding.code));
   const projectDetails = analysis.findings.filter((finding) => Object.hasOwn(projectText, finding.code));
@@ -46,6 +46,7 @@ export function SourceReportView({ report, comparisonOptions }: { report: Source
       <div><Button variant="secondary" onClick={() => downloadChecklist(report)}>Download checklist</Button></div>
     </section>
     <ReleaseCheck lookup={report.official_release_lookup} />
+    {report.build_detail && !report.official_release_lookup && <p className="muted">You confirmed checking the publisher’s releases when you requested this build.</p>}
     <CompareSource revised={report} options={comparisonOptions} />
     {report.compile_check && <section>
       <h3>Java compile check</h3>
@@ -59,6 +60,14 @@ export function SourceReportView({ report, comparisonOptions }: { report: Source
       </ul>}
       <p className="muted">This check compiles Java only. It produces no installable mod file.</p>
     </section>}
+    <section className="stack">
+      <h3>Candidate build and game test</h3>
+      <p>Build <strong>{report.verification.build.replaceAll("_", " ")}</strong>{report.build_detail && <> · {report.build_detail}</>}</p>
+      <p>Game test <strong>{report.verification.game_test.replaceAll("_", " ")}</strong></p>
+      {report.verification.build === "passed" && report.candidate && <div>
+        <a className={buttonClass()} href={`/api/v1/inspections/${jobId}/candidate`} download>Download candidate JAR</a>
+      </div>}
+    </section>
     {readiness.length > 0 && <section>
       <h3>What could block this backport</h3>
       <Findings items={readiness} labels={readinessText} />
@@ -75,7 +84,6 @@ export function SourceReportView({ report, comparisonOptions }: { report: Source
     <section>
       <h3>Limitations</h3>
       <ul>{analysis.limitations.map((limitation) => <li key={limitation}>{limitation}</li>)}</ul>
-      <p className="muted">Build not run. Game test not run.</p>
     </section>
   </article>;
 }

@@ -148,6 +148,9 @@
                   },
                   "compile_check": {
                     "type": "boolean"
+                  },
+                  "build_reviewed": {
+                    "type": "boolean"
                   }
                 }
               }
@@ -356,6 +359,47 @@
         }
       }
     },
+    "/v1/inspections/{job_id}/candidate": {
+      "get": {
+        "summary": "Download Candidate",
+        "operationId": "download_candidate_v1_inspections__job_id__candidate_get",
+        "parameters": [
+          {
+            "name": "job_id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid",
+              "title": "Job Id"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/java-archive": {
+                "schema": {
+                  "type": "string",
+                  "format": "binary"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
     "/v1/uploads/{upload_id}": {
       "delete": {
         "summary": "Remove",
@@ -504,6 +548,24 @@
           "created_at"
         ],
         "title": "Account"
+      },
+      "CandidateArtifact": {
+        "properties": {
+          "size": {
+            "type": "integer",
+            "title": "Size"
+          },
+          "sha256": {
+            "type": "string",
+            "title": "Sha256"
+          }
+        },
+        "type": "object",
+        "required": [
+          "size",
+          "sha256"
+        ],
+        "title": "CandidateArtifact"
       },
       "CompatibilityReport": {
         "properties": {
@@ -1344,6 +1406,27 @@
               }
             ]
           },
+          "build_detail": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Build Detail"
+          },
+          "candidate": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/CandidateArtifact"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
           "verification": {
             "$ref": "#/components/schemas/Verification"
           }
@@ -1356,6 +1439,8 @@
           "source_analysis",
           "official_release_lookup",
           "compile_check",
+          "build_detail",
+          "candidate",
           "verification"
         ],
         "title": "SourceCompatibilityReport"
@@ -1507,7 +1592,11 @@
         "properties": {
           "build": {
             "type": "string",
-            "const": "not_run",
+            "enum": [
+              "not_run",
+              "failed",
+              "passed"
+            ],
             "title": "Build",
             "default": "not_run"
           },

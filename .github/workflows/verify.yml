@@ -7,7 +7,7 @@ on:
   workflow_dispatch:
     inputs:
       forge_smoke:
-        description: Also build the trusted Forge 1.17.1 test mod
+        description: Also verify the trusted Forge 1.17.1 toolchain and offline candidate build
         type: boolean
         default: false
 
@@ -177,6 +177,14 @@ jobs:
           path: ${{ runner.temp }}/modbackport-source-analysis
       - name: Verify pinned Forge build inputs and compile the fixture
         run: docker build --progress=plain --platform linux/amd64 -t modbackport-forge-smoke infra/forge
+      - name: Verify a candidate JAR from the network-isolated builder
+        env:
+          PYTHONPATH: services/worker:tests
+          SOURCE_ANALYSIS_ENABLED: 'true'
+          SOURCE_BUILD_ENABLED: 'true'
+        run: |
+          docker build --platform linux/amd64 -f services/worker/CandidateBuilder.Dockerfile -t modbackport-candidate-builder:local .
+          python3 tests/verify_candidate.py
       - name: Check source analysis with the real Forge target index
         run: |
           docker run --rm --network none \
@@ -206,12 +214,13 @@ jobs:
               ("target_instance_method_missing", "net.minecraftforge.common.MinecraftForge.modbackportMissingInstanceProbe"),
           ], probe
           PYTHON
-      - name: Verify private source uploads and Java compilation against Forge
+      - name: Verify private source reports, compilation and candidate downloads
         env:
           COMPOSE_PROJECT_NAME: modbackport-source-test
           COMPOSE_FILE: compose.yaml:infra/compose/test.yaml
           SOURCE_ANALYSIS_ENABLED: 'true'
           SOURCE_COMPILE_ENABLED: 'true'
+          SOURCE_BUILD_ENABLED: 'true'
         run: |
           export DOCKER_SOCKET_GID="$(stat -c '%g' /var/run/docker.sock)"
           sh infra/forge/build-source-parser.sh "$RUNNER_TEMP/modbackport-source-analysis/source-analysis.jar"
@@ -221,7 +230,8 @@ jobs:
           docker compose --profile test run --rm --entrypoint python integration \
             -m unittest -v \
               integration.test_workflow.Workflow.test_private_source_zip_workflow \
-              integration.test_workflow.Workflow.test_private_source_java_compile_check
+              integration.test_workflow.Workflow.test_private_source_java_compile_check \
+              integration.test_workflow.Workflow.test_private_candidate_build_and_download
       - uses: actions/setup-node@v7
         with:
           node-version: '24.16.0'
@@ -235,15 +245,18 @@ jobs:
         env:
           PYTHONPATH: tests
           SOURCE_TEST_FIXTURE: /tmp/modbackport-source-browser
+          SOURCE_BUILD_ENABLED: 'true'
           PLAYWRIGHT_IMAGE: mcr.microsoft.com/playwright:v1.56.1-noble
         run: |
           python3 - <<'PYTHON'
           import os
           from pathlib import Path
+          from candidate_fixture import candidate_zip
           from fixtures import archive
 
           root = Path(os.environ["SOURCE_TEST_FIXTURE"])
           root.mkdir(exist_ok=True)
+          (root / "candidate.zip").write_bytes(candidate_zip())
           header = b"import net.minecraftforge.common.MinecraftForge; class Probe { void check(MinecraftForge forge) { "
           for name, call in [("before", b"forge.modbackportMissingMember();"), ("after", b"forge.toString();")]:
               (root / (name + ".zip")).write_bytes(archive({
@@ -254,7 +267,7 @@ jobs:
           docker pull "$PLAYWRIGHT_IMAGE"
           docker run --rm --init --network host --shm-size 1g \
             --user "$(id -u):$(id -g)" --env HOME=/tmp --env CI=true \
-            --env SOURCE_TEST_FIXTURE --volume "$SOURCE_TEST_FIXTURE:$SOURCE_TEST_FIXTURE:ro" \
+            --env SOURCE_BUILD_ENABLED --env SOURCE_TEST_FIXTURE --volume "$SOURCE_TEST_FIXTURE:$SOURCE_TEST_FIXTURE:ro" \
             --volume "$GITHUB_WORKSPACE:/workspace" --workdir /workspace/apps/web \
             "$PLAYWRIGHT_IMAGE" npm run test:e2e -- --project desktop source-workflow.spec.ts
       - name: Save source browser failure details
@@ -272,4 +285,5 @@ jobs:
           COMPOSE_FILE: compose.yaml:infra/compose/test.yaml
           SOURCE_ANALYSIS_ENABLED: 'true'
           SOURCE_COMPILE_ENABLED: 'true'
+          SOURCE_BUILD_ENABLED: 'true'
         run: docker compose down --volumes

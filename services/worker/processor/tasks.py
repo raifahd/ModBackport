@@ -1,29 +1,30 @@
 import logging
 from dataclasses import dataclass
 from hashlib import sha256, sha512
+from io import BytesIO
 from uuid import UUID
 
 from celery import Celery
 
 from modbackport import storage
-from modbackport.config import REDIS_URL, SOURCE_COMPILE_ENABLED, UPLOAD_LIMIT
+from modbackport.config import REDIS_URL, SOURCE_BUILD_ENABLED, SOURCE_COMPILE_ENABLED, UPLOAD_LIMIT
 from modbackport.db import Session, now
 from modbackport.jobs import event, retry, transition
 from modbackport.models import Job, Report, Upload
 from modbackport.modrinth import lookup
 from modcontracts.report import CompatibilityReport, InputEvidence
-from modcontracts.source_report import SourceCompatibilityReport, SourceCompileResult
+from modcontracts.source_report import CandidateArtifact, SourceCompatibilityReport, SourceCompileResult
 from .archive import InvalidArchive
 from .reporting import build_report, build_source_report
-from .sandbox import compile_source, inspect, inspect_source
+from .sandbox import build_candidate, compile_source, inspect, inspect_source
 
 log = logging.getLogger(__name__)
 app = Celery("modbackport", broker=REDIS_URL)
 app.conf.update(
     task_serializer="json", accept_content=["json"], task_ignore_result=True,
     task_acks_late=True, task_reject_on_worker_lost=True, worker_prefetch_multiplier=1,
-    task_time_limit=205, broker_connection_retry_on_startup=True,
-    broker_transport_options={"visibility_timeout": 240, "socket_connect_timeout": 3, "socket_timeout": 5},
+    task_time_limit=250, broker_connection_retry_on_startup=True,
+    broker_transport_options={"visibility_timeout": 300, "socket_connect_timeout": 3, "socket_timeout": 5},
 )
 
 
@@ -35,6 +36,7 @@ class Claim:
     project: str | None
     hash_consent: bool
     compile_requested: bool
+    build_requested: bool
 
 
 def claim(job_id: UUID, attempt: int) -> Claim | None:
@@ -51,10 +53,29 @@ def claim(job_id: UUID, attempt: int) -> Claim | None:
         job.attempt = attempt
         transition(job, "running", "reading_source" if upload.filename.lower().endswith(".zip") else "inspecting_archive")
         event(db, job, "inspection_started", "Inspection worker claimed the job.")
-        return Claim(upload.id, upload.object_key, InputEvidence(filename=upload.filename, size=upload.size, sha256=upload.sha256), job.project, job.hash_consent, job.compile_requested)
+        return Claim(
+            upload_id=upload.id,
+            object_key=upload.object_key,
+            input=InputEvidence(filename=upload.filename, size=upload.size, sha256=upload.sha256),
+            project=job.project,
+            hash_consent=job.hash_consent,
+            compile_requested=job.compile_requested,
+            build_requested=job.build_requested,
+        )
 
 
-def update_job(job_id: UUID, attempt: int, upload_id: UUID, *, result: CompatibilityReport | SourceCompatibilityReport | None = None, invalid: str | None = None, transient: bool = False, compiling: bool = False) -> bool:
+def update_job(
+    job_id: UUID,
+    attempt: int,
+    upload_id: UUID,
+    *,
+    result: CompatibilityReport | SourceCompatibilityReport | None = None,
+    invalid: str | None = None,
+    transient: bool = False,
+    compiling: bool = False,
+    building: bool = False,
+    candidate: bytes | None = None,
+) -> bool:
     with Session.begin() as db:
         upload = db.get(Upload, upload_id, with_for_update={"read": True})
         if not upload or upload.state != "ready" or upload.expires_at <= now():
@@ -63,6 +84,8 @@ def update_job(job_id: UUID, attempt: int, upload_id: UUID, *, result: Compatibi
         if not job or job.status != "running" or job.attempt != attempt or not job.lease_until or job.lease_until <= now():
             return False
         if result:
+            if candidate is not None:
+                storage.put(storage.candidate_key(upload.id), BytesIO(candidate), len(candidate))
             db.add(Report(job_id=job.id, schema_version=1, payload=result.model_dump(mode="json")))
             transition(job, "completed", "finished")
             event(db, job, "report_ready", "Compatibility report is available.")
@@ -71,6 +94,9 @@ def update_job(job_id: UUID, attempt: int, upload_id: UUID, *, result: Compatibi
             event(db, job, invalid, "The archive did not pass inspection validation.", "error")
         elif transient:
             retry(db, job, "inspection_service_unavailable")
+        elif building:
+            transition(job, "running", "building_candidate")
+            event(db, job, "building_candidate", "Building a candidate mod in an isolated container.")
         elif compiling:
             transition(job, "running", "checking_compilation")
             event(db, job, "checking_compilation", "Checking Java compilation in an isolated container.")
@@ -95,6 +121,20 @@ def read_input(claimed: Claim) -> bytes:
 
 def skipped_compile(detail: str) -> SourceCompileResult:
     return SourceCompileResult(status="not_run", detail=detail, files=0, errors=0, diagnostics=[])
+
+
+def build_blocker(report: SourceCompatibilityReport) -> str | None:
+    if not SOURCE_BUILD_ENABLED:
+        return "Candidate builds are disabled on this installation."
+    release = report.official_release_lookup
+    if release is not None:
+        if release.status == "found":
+            return "The selected project lists a Forge 1.17.1 release or prerelease. Review that download first."
+        if release.status != "not_found_on_modrinth":
+            return "The selected Modrinth release check did not finish successfully. Check the project and try again."
+    if any(item.code in {"source_loader_migration", "source_loader_multiple"} for item in report.source_analysis.findings):
+        return "Select a ZIP containing only the Forge project or module."
+    return None
 
 
 @app.task(name="modbackport.inspect")
@@ -130,7 +170,22 @@ def run(job_id: str, attempt: int) -> None:
                         "The Java compile check is disabled on this installation." if not SOURCE_COMPILE_ENABLED
                         else "Select a source ZIP containing just the Forge project or module."
                     )
-            update_job(identifier, attempt, claimed.upload_id, result=result)
+            candidate = None
+            if claimed.build_requested:
+                result.build_detail = build_blocker(result)
+                if result.build_detail is None:
+                    if not update_job(identifier, attempt, claimed.upload_id, building=True):
+                        return
+                    try:
+                        state, detail, candidate = build_candidate(data)
+                        result.verification.build = state
+                        result.build_detail = detail
+                        if candidate is not None:
+                            result.candidate = CandidateArtifact(size=len(candidate), sha256=sha256(candidate).hexdigest())
+                    except (InvalidArchive, OSError, ValueError, KeyError, RuntimeError) as error:
+                        log.warning("candidate_build_unavailable job_id=%s error_type=%s", identifier, type(error).__name__)
+                        result.build_detail = "The isolated builder could not finish. Try again or contact the operator."
+            update_job(identifier, attempt, claimed.upload_id, result=result, candidate=candidate)
             return
         metadata = inspect(data)
         if not update_job(identifier, attempt, claimed.upload_id):

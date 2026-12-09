@@ -2,6 +2,7 @@ import os
 from functools import lru_cache
 from time import sleep
 from typing import BinaryIO
+from uuid import UUID
 
 import boto3
 from botocore.config import Config
@@ -24,6 +25,10 @@ def client():
 
 def put(key: str, stream: BinaryIO, size: int, *, media_type: str = "application/java-archive") -> None:
     client().put_object(Bucket=BUCKET, Key=key, Body=stream, ContentLength=size, ContentType=media_type)
+
+
+def candidate_key(upload_id: UUID) -> str:
+    return f"candidates/{upload_id}.jar"
 
 
 def delete(key: str) -> None:

@@ -141,6 +141,23 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/v1/inspections/{job_id}/candidate": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** Download Candidate */
+        get: operations["download_candidate_v1_inspections__job_id__candidate_get"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/v1/uploads/{upload_id}": {
         parameters: {
             query?: never;
@@ -227,6 +244,13 @@ export interface components {
              * Format: date-time
              */
             created_at: string;
+        };
+        /** CandidateArtifact */
+        CandidateArtifact: {
+            /** Size */
+            size: number;
+            /** Sha256 */
+            sha256: string;
         };
         /** CompatibilityReport */
         CompatibilityReport: {
@@ -529,6 +553,9 @@ export interface components {
             source_analysis: components["schemas"]["SourceAnalysis"];
             official_release_lookup: components["schemas"]["Lookup"] | null;
             compile_check: components["schemas"]["SourceCompileResult"] | null;
+            /** Build Detail */
+            build_detail: string | null;
+            candidate: components["schemas"]["CandidateArtifact"] | null;
             verification: components["schemas"]["Verification"];
         };
         /** SourceCompileResult */
@@ -601,9 +628,9 @@ export interface components {
             /**
              * Build
              * @default not_run
-             * @constant
+             * @enum {string}
              */
-            build: "not_run";
+            build: "not_run" | "failed" | "passed";
             /**
              * Game Test
              * @default not_run
@@ -787,6 +814,7 @@ export interface operations {
                     project?: string;
                     hash_consent?: boolean;
                     compile_check?: boolean;
+                    build_reviewed?: boolean;
                 };
             };
         };
@@ -884,6 +912,37 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["CompatibilityReport"] | components["schemas"]["SourceCompatibilityReport"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    download_candidate_v1_inspections__job_id__candidate_get: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                job_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/java-archive": string;
                 };
             };
             /** @description Validation Error */

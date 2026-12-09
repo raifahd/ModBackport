@@ -36,3 +36,38 @@ tasks.register('exportAnalysisClasspath') {
         destination.text = classpath.files.collect { it.absolutePath }.join('\n') + '\n'
     }
 }
+
+// Export the same inputs and main class used by ForgeGradle 5.1's reobfJar.
+tasks.register('exportCandidateToolchain') {
+    dependsOn 'reobfJar'
+    doLast {
+        def reobf = tasks.reobfJar
+        def destination = layout.buildDirectory.dir('candidate-toolchain').get().asFile
+        delete destination
+        destination.mkdirs()
+        def tool = reobf.toolJar.get()
+        copy {
+            from tool
+            into destination
+            rename { 'remapper.jar' }
+        }
+        copy {
+            from reobf.mappings.get().asFile
+            into destination
+            rename { 'runtime.tsrg' }
+        }
+        new java.util.jar.JarFile(tool).withCloseable {
+            new File(destination, 'remapper-main.txt').text = it.manifest.mainAttributes.getValue('Main-Class')
+        }
+        def paths = []
+        sourceSets.main.compileClasspath.files.eachWithIndex { file, index ->
+            assert file.isFile() && file.name.endsWith('.jar')
+            copy {
+                from file
+                into new File(destination, "classpath/${index}")
+            }
+            paths.add("/forge/classpath/${index}/${file.name}")
+        }
+        new File(destination, 'classpath.txt').text = paths.join('\n') + '\n'
+    }
+}
