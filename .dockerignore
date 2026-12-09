@@ -7,3 +7,5 @@
 
 modbackport-contracts-and-dependencies.zip
 services/source-analysis/target
+
+.modbackport-private

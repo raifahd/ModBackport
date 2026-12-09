@@ -43,3 +43,7 @@ The owner’s review applies to the exact ZIP digest stored with the upload. The
 Only the signed-in owner can record a game-test result for a completed candidate. The update requires the configured origin and the candidate's SHA-256. The report and checklist identify the result as owner-reported. The normal upload expiry and deletion rules apply.
 
 Only the source report owner can check a dependency recorded on that report. Modrinth receives the selected public project identifier and the fixed target filters. The private dependency ID, ranges and source contents stay within ModBackport. The check returns release links without retrieving or installing dependency JARs.
+
+## Local source recovery
+
+An explicit author or licence approval is required before running the local recovery command. The trusted image pins the decompiler by SHA-256. A disposable networkless container checks the input archive, stages only class files for the decompiler and returns a bounded ZIP of Java and selected review metadata. Uploaded classes are data for the decompiler. The host command creates a private file and refuses to overwrite an existing output. The local private workspace is excluded from Git and Docker build contexts.

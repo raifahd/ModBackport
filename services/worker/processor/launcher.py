@@ -22,13 +22,7 @@ LABEL = "com.modbackport.parser=" + os.environ.get("COMPOSE_PROJECT", "modbackpo
 def run_parser(data: bytes, *, mode: ParserMode = "jar") -> bytes:
     if not {"jar": True, "source": SOURCE_ENABLED, "compile": COMPILE_ENABLED, "build": BUILD_ENABLED}[mode]:
         raise RuntimeError("parser_unavailable")
-    name = f"modbackport-parser-{uuid4().hex}"
-    command = [
-        "docker", "run", "--pull=never", "--rm", "--name", name, "--label", LABEL, "-i",
-        "--network=none", "--read-only", "--cap-drop=ALL",
-        "--security-opt=no-new-privileges", "--user=10002:10002",
-        "--log-driver=none",
-    ]
+    command: list[str] = []
     if mode == "build":
         command.extend([
             "--memory=896m", "--memory-swap=896m", "--cpus=1.5", "--pids-limit=48",
@@ -47,10 +41,24 @@ def run_parser(data: bytes, *, mode: ParserMode = "jar") -> bytes:
     else:
         command.extend(["--memory=128m", "--memory-swap=128m", "--cpus=0.5", "--pids-limit=24", "modbackport-parser:local"])
     timeout = {"jar": 20, "source": 28, "compile": 35, "build": 50}[mode]
+    return run_container(data, command, timeout=timeout, output_limit=BUILD_OUTPUT if mode == "build" else OUTPUT)
+
+
+def run_container(
+    data: bytes, args: list[str], *, timeout: int, output_limit: int, label: str = LABEL,
+) -> bytes:
+    name = f"modbackport-parser-{uuid4().hex}"
+    command = [
+        "docker", "run", "--pull=never", "--rm", "--name", name, "--label", label, "-i",
+        "--network=none", "--read-only", "--cap-drop=ALL",
+        "--security-opt=no-new-privileges", "--user=10002:10002",
+        "--log-driver=none",
+    ]
+    command.extend(args)
     try:
         with subprocess.Popen(command, stdin=subprocess.PIPE, stdout=subprocess.PIPE, stderr=subprocess.DEVNULL) as process:
             try:
-                output = exchange(process, data, timeout=timeout, limit=BUILD_OUTPUT if mode == "build" else OUTPUT)
+                output = exchange(process, data, timeout=timeout, limit=output_limit)
                 if process.wait(timeout=1) == 0 and output:
                     return output
             finally:

@@ -184,7 +184,14 @@ jobs:
           SOURCE_BUILD_ENABLED: 'true'
         run: |
           docker build --platform linux/amd64 -f services/worker/CandidateBuilder.Dockerfile -t modbackport-candidate-builder:local .
-          python3 tests/verify_candidate.py
+          python3 tests/verify_candidate.py "$RUNNER_TEMP/recovery-fixture.jar"
+      - name: Recover a private source review ZIP from the fixture
+        env:
+          PYTHONPATH: services/worker:tests
+        run: |
+          docker build --platform linux/amd64 -f services/worker/SourceRecovery.Dockerfile -t modbackport-source-recovery:local .
+          python3 -m processor.source_recovery --authorized "$RUNNER_TEMP/recovery-fixture.jar" "$RUNNER_TEMP/recovery-fixture.zip"
+          python3 tests/verify_recovery.py "$RUNNER_TEMP/recovery-fixture.zip"
       - name: Check source analysis with the real Forge target index
         run: |
           docker run --rm --network none \

@@ -67,3 +67,15 @@ Review the patch in an editor. It can show Java, Kotlin and Scala text changes e
 - [ForgeGradle development setup](https://docs.minecraftforge.net/en/fg-5.x/gettingstarted/)
 - [JavaParser](https://github.com/javaparser/javaparser)
 - [ASM](https://asm.ow2.io/)
+
+## Recover source for private review
+
+Use this local workflow when the author has authorized source recovery and the official release check found no target version. Build the pinned Vineflower image from the repository root.
+
+```sh
+docker build --platform linux/amd64 -f services/worker/SourceRecovery.Dockerfile -t modbackport-source-recovery:local .
+mkdir -p .modbackport-private
+PYTHONPATH=services/worker python3 -m processor.source_recovery --authorized /path/to/forge-mod.jar .modbackport-private/review.zip
+```
+
+The command runs in an offline disposable container. The review ZIP holds recovered Java and the original Forge manifest, pack metadata and available root licence notices. Assets, nested JARs and uploaded build scripts stay in the original JAR. Review reconstructed code and resolve the original game's member names before changing APIs or compiling. The normal source scanner can read the review ZIP. Keep it private and check permission separately before sharing a build.
