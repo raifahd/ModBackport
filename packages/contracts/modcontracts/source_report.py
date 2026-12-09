@@ -1,9 +1,8 @@
-from datetime import datetime
 from typing import Literal
 
 from pydantic import Field
 
-from .report import InputEvidence, Lookup, ReportModel, Target, Verification
+from .report import BuildReport, InputEvidence, Lookup, ReportModel, Target
 
 
 class SourceFinding(ReportModel):
@@ -72,34 +71,7 @@ class DependencyLookup(ReportModel):
     range_matches: dict[str, RangeMatch]
 
 
-class CandidateArtifact(ReportModel):
-    size: int
-    sha256: str
-
-
-class SourceChange(ReportModel):
-    file: str = Field(max_length=1024)
-    line: int = Field(ge=1)
-    method: Literal["parse", "withDefaultNamespace", "fromNamespaceAndPath"]
-
-
-class AdaptationResult(ReportModel):
-    changes: list[SourceChange] = Field(max_length=1000)
-
-
-class AdaptedSource(AdaptationResult):
-    size: int
-    sha256: str
-
-
-GameTestStatus = Literal["not_run", "passed", "failed"]
-
-
-class SourceVerification(Verification):
-    game_test: GameTestStatus = "not_run"
-
-
-class SourceCompatibilityReport(ReportModel):
+class SourceCompatibilityReport(BuildReport):
     schema_version: Literal[1] = 1
     target: Target = Field(default_factory=Target)
     input_evidence: InputEvidence
@@ -107,9 +79,3 @@ class SourceCompatibilityReport(ReportModel):
     forge_dependencies: list[ForgeDependency] = Field(default_factory=list)
     official_release_lookup: Lookup | None = None
     compile_check: SourceCompileResult | None = None
-    build_detail: str | None = None
-    candidate: CandidateArtifact | None = None
-    adaptation_detail: str | None = None
-    adapted_source: AdaptedSource | None = None
-    verification: SourceVerification = Field(default_factory=SourceVerification)
-    game_test_recorded_at: datetime | None = None

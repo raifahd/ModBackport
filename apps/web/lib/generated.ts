@@ -416,6 +416,15 @@ export interface components {
         };
         /** CompatibilityReport */
         CompatibilityReport: {
+            /** Build Detail */
+            build_detail: string | null;
+            candidate: components["schemas"]["CandidateArtifact"] | null;
+            /** Adaptation Detail */
+            adaptation_detail: string | null;
+            adapted_source: components["schemas"]["AdaptedSource"] | null;
+            verification: components["schemas"]["Verification"];
+            /** Game Test Recorded At */
+            game_test_recorded_at: string | null;
             /**
              * Schema Version
              * @default 1
@@ -433,7 +442,6 @@ export interface components {
             findings: components["schemas"]["Finding"][];
             /** Limitations */
             limitations: string[];
-            verification: components["schemas"]["Verification"];
         };
         /** CompileDiagnostic */
         CompileDiagnostic: {
@@ -771,10 +779,19 @@ export interface components {
              * Method
              * @enum {string}
              */
-            method: "parse" | "withDefaultNamespace" | "fromNamespaceAndPath";
+            method: "parse" | "withDefaultNamespace" | "fromNamespaceAndPath" | "targetJavaFml" | "targetMinecraft" | "targetForge";
         };
         /** SourceCompatibilityReport */
         SourceCompatibilityReport: {
+            /** Build Detail */
+            build_detail: string | null;
+            candidate: components["schemas"]["CandidateArtifact"] | null;
+            /** Adaptation Detail */
+            adaptation_detail: string | null;
+            adapted_source: components["schemas"]["AdaptedSource"] | null;
+            verification: components["schemas"]["Verification"];
+            /** Game Test Recorded At */
+            game_test_recorded_at: string | null;
             /**
              * Schema Version
              * @default 1
@@ -788,15 +805,6 @@ export interface components {
             forge_dependencies: components["schemas"]["ForgeDependency"][];
             official_release_lookup: components["schemas"]["Lookup"] | null;
             compile_check: components["schemas"]["SourceCompileResult"] | null;
-            /** Build Detail */
-            build_detail: string | null;
-            candidate: components["schemas"]["CandidateArtifact"] | null;
-            /** Adaptation Detail */
-            adaptation_detail: string | null;
-            adapted_source: components["schemas"]["AdaptedSource"] | null;
-            verification: components["schemas"]["SourceVerification"];
-            /** Game Test Recorded At */
-            game_test_recorded_at: string | null;
         };
         /** SourceCompileResult */
         SourceCompileResult: {
@@ -826,21 +834,6 @@ export interface components {
             code: string;
             /** Symbol */
             symbol: string;
-        };
-        /** SourceVerification */
-        SourceVerification: {
-            /**
-             * Build
-             * @default not_run
-             * @enum {string}
-             */
-            build: "not_run" | "failed" | "passed";
-            /**
-             * Game Test
-             * @default not_run
-             * @enum {string}
-             */
-            game_test: "not_run" | "passed" | "failed";
         };
         /** Target */
         Target: {
@@ -889,9 +882,9 @@ export interface components {
             /**
              * Game Test
              * @default not_run
-             * @constant
+             * @enum {string}
              */
-            game_test: "not_run";
+            game_test: "not_run" | "passed" | "failed";
         };
         /** Version */
         Version: {
@@ -1071,6 +1064,7 @@ export interface operations {
                     compile_check?: boolean;
                     build_reviewed?: boolean;
                     recovery_approved?: boolean;
+                    automatic_backport?: boolean;
                 };
             };
         };
@@ -1427,7 +1421,7 @@ export interface operations {
                     [name: string]: unknown;
                 };
                 content: {
-                    "application/json": components["schemas"]["SourceCompatibilityReport"];
+                    "application/json": components["schemas"]["CompatibilityReport"] | components["schemas"]["SourceCompatibilityReport"];
                 };
             };
             /** @description Validation Error */

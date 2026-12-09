@@ -154,6 +154,6 @@ function Inspection({ id, sourceComparisons, onAnalyze, onBuild, onStatus, onDel
       {events.length > 0 && <details open><summary>Inspection log</summary><ul>{events.map((event) => <li key={event.sequence}>{event.message}</li>)}</ul></details>}
       {job && <div><Button variant="secondary" onClick={remove} disabled={deleting}>{deleting ? "Deleting…" : "Delete upload"}</Button></div>}
     </section>
-    {report && ("source_analysis" in report ? <SourceReportView jobId={id} report={report} onReport={setReport} comparisonOptions={sourceComparisons} onBuild={onBuild} onAdapt={onAnalyze} /> : <ReportView jobId={id} report={report} onAnalyze={onAnalyze} />)}
+    {report && ("source_analysis" in report ? <SourceReportView jobId={id} report={report} onReport={setReport} comparisonOptions={sourceComparisons} onBuild={onBuild} onAdapt={onAnalyze} /> : <ReportView jobId={id} report={report} onReport={setReport} onAnalyze={onAnalyze} />)}
   </div>;
 }

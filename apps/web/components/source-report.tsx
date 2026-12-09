@@ -7,6 +7,7 @@ import { DependencyCheck } from "./dependency-check";
 import { CompareSource } from "./compare-source";
 import { ReleaseCheck } from "./release-check";
 import { Button, buttonClass } from "./ui/button";
+import { AdaptationChanges, CandidateDownload } from "./candidate-download";
 
 function downloadChecklist(report: SourceReport) {
   const url = URL.createObjectURL(new Blob([summarizeSource(report)], { type: "text/plain;charset=utf-8" }));
@@ -37,20 +38,16 @@ export function SourceReportView({ jobId, report, comparisonOptions, onReport, o
   onBuild?: (job: JobCreated) => void;
   onAdapt?: (job: JobCreated) => void;
 }) {
-  const [testStatus, setTestStatus] = useState(report.verification.game_test);
-  const [savingTest, setSavingTest] = useState(false);
-  const [testError, setTestError] = useState("");
   const [reviewed, setReviewed] = useState(false);
   const [building, setBuilding] = useState(false);
   const [buildError, setBuildError] = useState("");
-  const [adaptationApproved, setAdaptationApproved] = useState(false);
   const [adapting, setAdapting] = useState(false);
   const [adaptationError, setAdaptationError] = useState("");
   const adapted = report.adapted_source;
 
   async function requestAdaptation(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
-    if (!onAdapt || !adaptationApproved || adapting) return;
+    if (!onAdapt || adapting) return;
     setAdapting(true);
     setAdaptationError("");
     try {
@@ -84,24 +81,6 @@ export function SourceReportView({ jobId, report, comparisonOptions, onReport, o
     }
   }
 
-  async function saveGameTest(event: FormEvent<HTMLFormElement>) {
-    event.preventDefault();
-    if (!report.candidate) return;
-    setSavingTest(true);
-    setTestError("");
-    try {
-      onReport(await api<SourceReport>(`/inspections/${jobId}/game-test`, {
-        method: "POST",
-        headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ status: testStatus, candidate_sha256: report.candidate.sha256 }),
-      }));
-    } catch (error) {
-      setTestError(message(error));
-    } finally {
-      setSavingTest(false);
-    }
-  }
-
   const analysis = report.source_analysis;
   const releaseAllowsWork = !report.official_release_lookup || report.official_release_lookup.status === "not_found_on_modrinth";
   const canRequestBuild = onBuild && !report.build_detail && report.verification.build === "not_run"
@@ -127,19 +106,12 @@ export function SourceReportView({ jobId, report, comparisonOptions, onReport, o
     {(canAdapt || report.adaptation_detail) && <section className="stack">
       <h3>Source changes for Forge 1.17.1</h3>
       {canAdapt && <form className="form" onSubmit={requestAdaptation}>
-        <label className="check">
-          <input type="checkbox" checked={adaptationApproved} disabled={adapting} onChange={(event) => setAdaptationApproved(event.target.checked)} />
-          I have permission to adapt this source and have checked for official Forge 1.17.1 releases.
-        </label>
-        <div><Button disabled={!adaptationApproved || adapting}>{adapting ? "Starting adaptation…" : "Apply supported source changes"}</Button></div>
+        <div><Button disabled={adapting}>{adapting ? "Starting adaptation…" : "Apply supported source changes"}</Button></div>
         {adaptationError && <p className="alert" role="alert">{adaptationError}</p>}
       </form>}
       {report.adaptation_detail && <p>{report.adaptation_detail}</p>}
       {adapted && <>
-        <details open><summary>{adapted.changes.length} supported {adapted.changes.length === 1 ? "change" : "changes"}</summary>
-          <ul>{adapted.changes.map((change, index) => <li key={index}><code>{change.file}:{change.line}</code> · {change.method}</li>)}</ul>
-        </details>
-        <div><a className={buttonClass()} href={`/api/v1/inspections/${jobId}/source/adapted`} download>Download adapted source ZIP</a></div>
+        <AdaptationChanges jobId={jobId} adapted={adapted} />
         <p className="muted">The analysis below describes the original source. Building checks the adapted ZIP.</p>
       </>}
     </section>}
@@ -163,31 +135,14 @@ export function SourceReportView({ jobId, report, comparisonOptions, onReport, o
       <p aria-live="polite">Game test <strong>{report.verification.game_test.replaceAll("_", " ")}</strong></p>
       {canRequestBuild && <form className="form" onSubmit={requestBuild}>
         {!adapted && <div><a className={buttonClass()} href={`/api/v1/inspections/${jobId}/source`} download>Download source ZIP for review</a></div>}
-        <p className="muted">Build this ZIP as it is. If you edit the source, upload the updated ZIP instead.</p>
         <label className="check">
           <input type="checkbox" checked={reviewed} disabled={building} onChange={(event) => setReviewed(event.target.checked)} />
-          I reviewed this ZIP, included required licence notices, have permission to build and download it, and checked that the publisher offers no Forge 1.17.1 release.
+          I reviewed this ZIP, checked the required licence notices, and confirmed the publisher offers no Forge 1.17.1 release.
         </label>
         <div><Button disabled={!reviewed || building}>{building ? "Starting build…" : "Build reviewed ZIP"}</Button></div>
         {buildError && <p className="alert" role="alert">{buildError}</p>}
       </form>}
-      {report.game_test_recorded_at && <p className="muted">Reported by you on {new Date(report.game_test_recorded_at).toLocaleString()}.</p>}
-      {report.verification.build === "passed" && report.candidate && <>
-        <div><a className={buttonClass()} href={`/api/v1/inspections/${jobId}/candidate`} download>Download candidate JAR</a></div>
-        <form className="form" onSubmit={saveGameTest}>
-          <label className="field">Your Minecraft test result
-            <select value={testStatus} disabled={savingTest} onChange={(event) => setTestStatus(event.target.value as typeof testStatus)}>
-              <option value="not_run">Not run</option>
-              <option value="passed">Passed</option>
-              <option value="failed">Failed</option>
-            </select>
-          </label>
-          <div><Button variant="secondary" disabled={savingTest || testStatus === report.verification.game_test}>
-            {savingTest ? "Saving…" : "Save game test"}
-          </Button></div>
-          {testError && <p className="alert" role="alert">{testError}</p>}
-        </form>
-      </>}
+      <CandidateDownload jobId={jobId} report={report} onReport={onReport} />
     </section>
     {readiness.length > 0 && <section>
       <h3>What could block this backport</h3>

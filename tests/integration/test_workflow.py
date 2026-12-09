@@ -13,7 +13,7 @@ from botocore.exceptions import ClientError
 import httpx
 from sqlalchemy import func, select, update
 
-from candidate_fixture import MANIFEST as CANDIDATE_MANIFEST, candidate_zip
+from candidate_fixture import MANIFEST as CANDIDATE_MANIFEST, RESOURCE, candidate_zip
 from fixtures import FORGE, archive, header
 from modbackport import storage
 from modbackport.config import PUBLIC_ORIGIN, UPLOAD_LIMIT
@@ -317,6 +317,52 @@ versionRange = "[2,)"
         self.assertEqual(owner.get(f"inspections/{job_id}/candidate").status_code, 404)
 
     @unittest.skipUnless(Path("/tmp/adaptation-fixture.jar").is_file(), "requires the adaptation fixture")
+    def test_automatic_jar_backport_and_private_tested_reuse(self):
+        owner, outsider = self.client(), self.client()
+        self.register(owner)
+        self.register(outsider)
+        fixture = Path("/tmp/adaptation-fixture.jar").read_bytes()
+
+        def start(client, project=None):
+            form = {"automatic_backport": "true"}
+            if project:
+                form["project"] = project
+            upload = client.post("inspections", data=form, files={"jar": ("adaptation.jar", fixture)})
+            self.assertEqual(upload.status_code, 202, upload.text)
+            job = upload.json()["id"]
+            self.assertEqual(self.wait(client, job)["status"], "completed")
+            return f"inspections/{job}"
+
+        original = start(owner)
+        report = owner.get(f"{original}/report").json()
+        self.assertEqual(report["verification"], {"build": "passed", "game_test": "not_run"}, report.get("build_detail"))
+        self.assertEqual(len(report["adapted_source"]["changes"]), 4)
+        self.assertEqual(owner.get(f"{original}/source/adapted").status_code, 200)
+        self.assertEqual(outsider.get(f"{original}/source/adapted").status_code, 404)
+        candidate = owner.get(f"{original}/candidate")
+        self.assertEqual(candidate.status_code, 200)
+        digest = sha256(candidate.content).hexdigest()
+        self.assertEqual(report["candidate"]["sha256"], digest)
+        self.assertEqual(outsider.get(f"{original}/candidate").status_code, 404)
+
+        game_test = owner.post(f"{original}/game-test", json={"status": "passed", "candidate_sha256": digest})
+        self.assertEqual(game_test.status_code, 200, game_test.text)
+        repeated = start(owner)
+        reused = owner.get(f"{repeated}/report").json()
+        self.assertEqual(reused["verification"], {"build": "passed", "game_test": "passed"})
+        self.assertEqual(owner.get(f"{repeated}/candidate").content, candidate.content)
+        self.assertIsNone(reused["recovered_source"])
+        self.assertEqual(outsider.get(f"{repeated}/candidate").status_code, 404)
+
+        isolated = outsider.get(f"{start(outsider)}/report").json()
+        self.assertEqual(isolated["verification"], {"build": "passed", "game_test": "not_run"})
+        self.assertIsNotNone(isolated["recovered_source"])
+
+        release = owner.get(f"{start(owner, 'testmod')}/report").json()
+        self.assertEqual(release["official_release_lookup"]["status"], "found")
+        self.assertIsNone(release["candidate"])
+
+    @unittest.skipUnless(Path("/tmp/adaptation-fixture.jar").is_file(), "requires the adaptation fixture")
     def test_private_source_adaptation_from_one_jar(self):
         owner, outsider = self.client(), self.client()
         self.register(owner)
@@ -344,7 +390,8 @@ versionRange = "[2,)"
         result = owner.get(f"inspections/{changed_id}/report").json()
         adapted = result["adapted_source"]
         self.assertIsNotNone(adapted, result.get("adaptation_detail"))
-        self.assertEqual([change["method"] for change in adapted["changes"]], ["fromNamespaceAndPath"])
+        self.assertEqual([change["method"] for change in adapted["changes"]],
+                         ["fromNamespaceAndPath", "targetJavaFml", "targetMinecraft", "targetForge"])
         artifact = f"inspections/{changed_id}/source/adapted"
         self.assertEqual(outsider.get(artifact).status_code, 404)
         downloaded = owner.get(artifact)
@@ -400,6 +447,7 @@ versionRange = "[2,)"
                 with ZipFile(BytesIO(result.content)) as recovered:
                     self.assertIn(b"class CandidateProbe", recovered.read("src/main/java/example/CandidateProbe.java"))
                     self.assertIn("src/main/resources/META-INF/mods.toml", recovered.namelist())
+                    self.assertEqual(recovered.read("src/main/resources/assets/candidateprobe/test.txt"), RESOURCE)
                 self.assertEqual(owner.post(analysis_endpoint, headers={"Origin": "https://other.example"}).status_code, 403)
                 analysis = owner.post(analysis_endpoint)
                 self.assertEqual(analysis.status_code, 202, analysis.text)
@@ -443,6 +491,7 @@ versionRange = "[2,)"
                     self.assertEqual(sha256(candidate.content).hexdigest(), build_report["candidate"]["sha256"])
                     with ZipFile(BytesIO(candidate.content)) as jar:
                         self.assertIn(b"candidateprobe", jar.read("example/CandidateProbe.class"))
+                        self.assertEqual(jar.read("assets/candidateprobe/test.txt"), RESOURCE)
                     self.assertEqual(owner.delete(f"uploads/{build_job['upload_id']}").status_code, 202)
                 self.assertEqual(owner.delete(f"uploads/{job['upload_id']}").status_code, 202)
                 self.assertEqual(owner.get(endpoint).status_code, 404)

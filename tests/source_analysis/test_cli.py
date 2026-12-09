@@ -81,6 +81,36 @@ class Uncertain {
         self.assertEqual(self.run_tool("adapt", "--authorized", source, output, check=False).returncode, 1)
         self.assertFalse(output.exists())
 
+    def test_adapt_only_simple_newer_forge_target_requirements(self):
+        source, output = self.root / "source.zip", self.root / "adapted.zip"
+        path = "demo/src/main/resources/META-INF/mods.toml"
+        manifest = (
+            'modLoader = "javafml"\r\n'
+            "loaderVersion = '[47,)' # keep this comment\r\n"
+            '[[mods]]\r\nmodId = "demo"\r\n'
+            '[[dependencies.demo]]\r\nmodId = "minecraft"\r\nmandatory = true\r\nversionRange = "[1.20.1, 1.21)"\r\n'
+            '[[dependencies.demo]]\r\nmodId = "forge"\r\nmandatory = true\r\nversionRange = "[47.1.0]"\r\n'
+            '[[dependencies.demo]]\r\nmodId = "library"\r\nmandatory = true\r\nversionRange = "[47,)"\r\n'
+            '[[dependencies.demo]]\r\nmodId = "forge"\r\nmandatory = false\r\nversionRange = "[47,)"\r\n'
+        )
+        other = "other/src/main/resources/META-INF/mods.toml"
+        ambiguous = manifest.replace("[47,)", "[37,38),[47,)").replace("[1.20.1, 1.21)", "[1.17,1.20)").replace("[47.1.0]", "[47.1.0,46)")
+        with ZipFile(source, "w") as archive:
+            archive.writestr("demo/src/main/java/Demo.java", "class Demo {}")
+            archive.writestr(path, manifest)
+            archive.writestr(other, ambiguous)
+        result = json.loads(self.run_tool("adapt", "--authorized", source, output).stdout)
+        self.assertEqual([(change["file"], change["line"], change["method"]) for change in result["changes"]], [
+            (path, 2, "targetJavaFml"), (path, 8, "targetMinecraft"), (path, 12, "targetForge"),
+        ])
+        with ZipFile(output) as archive:
+            self.assertEqual(archive.read(path).decode(), manifest.replace("'[47,)'", "'[37]'")
+                             .replace("[1.20.1, 1.21)", "[1.17.1]").replace("[47.1.0]", "[37.1.1]"))
+            self.assertEqual(archive.read(other).decode(), ambiguous)
+        untouched = self.root / "unchanged.zip"
+        self.assertEqual(json.loads(self.run_tool("adapt", "--authorized", output, untouched).stdout), {"changes": []})
+        self.assertFalse(untouched.exists())
+
     def build_index(self):
         sources = {
             "net/minecraft/world/level/Level.java": (

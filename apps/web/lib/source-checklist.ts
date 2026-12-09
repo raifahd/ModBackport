@@ -40,7 +40,7 @@ export function nextSteps(report: SourceReport) {
       : "Check the official project listings for an existing Forge 1.17.1 release.";
   return [
     release,
-    "Confirm permission to modify the source and verify compatible releases of required dependencies.",
+    "Verify compatible releases of required dependencies.",
     "Review the listed declarations and code locations before making changes.",
     "Build against Forge 37.1.1 with Java 16 and test the resulting mod in Minecraft 1.17.1.",
   ];

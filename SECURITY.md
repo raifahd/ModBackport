@@ -36,17 +36,19 @@ An optional source compile check uses a separate disposable image with the fixed
 
 The local source adaptation command requires authorization and writes a new review ZIP from a bounded input. It parses source without loading classes or running build scripts. Review and build permissions apply to the revised ZIP.
 
-Dashboard adaptation requires an owner, a valid origin, permission confirmation and the original source digest. The worker runs the fixed Java parser in a disposable network-isolated container and publishes the revised ZIP under the same attempt and expiry checks as build artifacts. A candidate for the adapted source requires a new review of that exact ZIP. Deleting or expiring the adaptation inspection revokes access to its adapted ZIP and schedules object cleanup.
+Dashboard adaptation requires the authenticated owner's request, a valid origin and the original source digest. The worker runs the fixed Java parser in a disposable network-isolated container and publishes the revised ZIP under the same attempt and expiry checks as build artifacts. A candidate for the adapted source requires a new review of that exact ZIP. Deleting or expiring the adaptation inspection revokes access to its adapted ZIP and schedules object cleanup.
 
 ## Candidate build isolation
 
 Candidate builds are off by default. The trusted preparation image is the only build step that uses dependency repositories. Each reviewed ZIP is processed by a fresh networkless container with a non-root user, a read-only root, dropped capabilities, no host mounts or credentials, and limits on CPU, memory, processes, temporary storage, time and output. The build image has only the Java toolchain, staged dependencies, remapper and fixed builder. It does not invoke Gradle, uploaded scripts or annotation processors. Custom build hooks and bundled classes and JARs are blocked. The builder does not run the resulting mod.
 
-The owner’s review applies to the exact ZIP digest stored with the upload. The owner confirms rights and licence notices before requesting a candidate. The API checks the same ownership, retention and deletion rules as it does for the source report. Downloads are attachments with no public or signed links. A hosted rollout still requires the dedicated daemon and deployment isolation checks.
+The owner’s review applies to the exact ZIP digest stored with the upload. The dashboard asks the owner to review the source, licence notices and publisher releases before requesting a candidate. The API checks the same ownership, retention and deletion rules as it does for the source report. Downloads are attachments with no public or signed links. A hosted rollout still requires the dedicated daemon and deployment isolation checks.
 
 The local candidate command uses the same offline build container. It requires an explicit review confirmation and writes the candidate to a new owner-only file.
 
 Only the signed-in owner can record a game-test result for a completed candidate. The update requires the configured origin and the candidate's SHA-256. The report and checklist identify the result as owner-reported. The normal upload expiry and deletion rules apply.
+
+Automatic backports use the same isolated recovery, adaptation and build stages. Reusing a tested candidate requires an active private inspection from the same account and a matching original SHA-256. The worker verifies the candidate's recorded digest and size before copying it to the new upload. Uploaded classes are not executed by this workflow.
 
 Only the source report owner can check a dependency recorded on that report. Modrinth receives the selected public project identifier and the fixed target filters. The private dependency ID, ranges and source contents stay within ModBackport. The check returns release links without retrieving or installing dependency JARs.
 
@@ -54,9 +56,9 @@ The pack checker reads only the bounded Modrinth index in the user's browser. Ch
 
 ## Local source recovery
 
-An explicit author or licence approval is required before running the local recovery command. The trusted image pins the decompiler by SHA-256. A disposable networkless container checks the input archive, stages only class files for the decompiler and returns a bounded ZIP of Java and selected review metadata. Uploaded classes are data for the decompiler. The host command creates a private file and refuses to overwrite an existing output. The local private workspace is excluded from Git and Docker build contexts.
+An explicit author or licence approval is required before running the local recovery command. The trusted image pins the decompiler by SHA-256. A disposable networkless container checks the input archive, stages class files for the decompiler and returns a bounded ZIP of Java, selected review metadata and files from the `assets/` and `data/` trees. Those resource trees exclude nested JARs, ZIPs and classes. Uploaded classes are data for the decompiler. The host command creates a private file and refuses to overwrite an existing output. The local private workspace is excluded from Git and Docker build contexts.
 
-The optional dashboard recovery flow uses the same networkless recovery image as the local command. The user confirms authorization and the official-release check for the submitted JAR. The worker stages the review ZIP in private storage. Owner access, deletion, expiry and download integrity checks apply to the ZIP.
+The optional dashboard recovery flow uses the same networkless recovery image as the local command. The authenticated owner requests recovery by choosing **Start backport** for the submitted JAR. When a Modrinth check runs, its result controls whether recovery proceeds. The worker stages the review ZIP in private storage. Owner access, deletion, expiry and download integrity checks apply to the ZIP.
 
 Starting analysis from a recovery report requires the same owner, a valid origin and the normal upload rate limit. The API checks the recovered ZIP's size and digest before storing it through private upload intake. The source inspection has its own expiry, and the owner can delete it from its report.
 

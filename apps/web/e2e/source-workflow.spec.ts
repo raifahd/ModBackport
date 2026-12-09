@@ -92,17 +92,24 @@ test("compare listed dependency releases with the source requirement", async ({ 
   await expect(page.getByRole("link", { name: "2.5", exact: true })).toHaveCount(0);
 });
 
-test("recover, analyze, and build from one approved JAR upload", async ({ page }) => {
-  test.skip(!fixtures || process.env.SOURCE_RECOVERY_ENABLED !== "true", "requires optional source recovery");
+test("build from one JAR and keep the recovered source available", async ({ page }) => {
+  test.skip(!fixtures || process.env.SOURCE_RECOVERY_ENABLED !== "true" || process.env.SOURCE_BUILD_ENABLED !== "true", "requires optional source recovery and builds");
+  test.setTimeout(150_000);
   await page.goto("/register");
   await page.getByLabel("Email address").fill(`${randomUUID()}@example.com`);
   await page.getByLabel("Password").fill("a long browser test passphrase");
   await page.getByRole("button", { name: "Create account" }).click();
 
   await page.getByLabel("Mod JAR").setInputFiles(`${fixtures}/recovery.jar`);
-  await page.getByLabel("Modrinth project", { exact: false }).fill("other");
-  await page.getByLabel(/I have permission to recover source/).check();
-  await page.getByRole("button", { name: "Inspect and recover source" }).click();
+  await page.getByRole("button", { name: "Start backport" }).click();
+  const candidate = page.getByRole("link", { name: "Download candidate JAR" });
+  await expect(candidate).toBeVisible({ timeout: 95_000 });
+  const candidateDownload = page.waitForEvent("download");
+  await candidate.click();
+  const jar = await candidateDownload;
+  expect(jar.suggestedFilename()).toBe("modbackport-forge-1.17.1-candidate.jar");
+  expect(await jar.failure()).toBeNull();
+  await expect(page.locator("p").filter({ hasText: /^Game test not run$/ })).toBeVisible();
 
   const link = page.getByRole("link", { name: "Download recovered source ZIP" });
   await expect(link).toBeVisible({ timeout: 65_000 });
@@ -111,29 +118,14 @@ test("recover, analyze, and build from one approved JAR upload", async ({ page }
   const download = await downloadReady;
   expect(download.suggestedFilename()).toBe("modbackport-recovered-source.zip");
   expect(await download.failure()).toBeNull();
-  await expect(page.getByText("Not run", { exact: true })).toHaveCount(2);
   await page.getByRole("button", { name: "Analyze recovered source" }).click();
   await expect(page.getByRole("heading", { name: "Source analysis report" })).toBeVisible({ timeout: 65_000 });
   await expect(page.getByRole("heading", { name: "recovery-recovered-source.zip" })).toBeVisible();
+  await expect(page.getByText("Verify compatible releases of required dependencies.", { exact: true })).toBeVisible();
   await expect(page.getByText("not run", { exact: true })).toHaveCount(2);
-  if (process.env.SOURCE_BUILD_ENABLED === "true") {
-    await expect(page.getByRole("link", { name: "Download source ZIP for review" })).toBeVisible();
-    const build = page.getByRole("button", { name: "Build reviewed ZIP" });
-    await expect(build).toBeDisabled();
-    await page.getByLabel(/I reviewed this ZIP, included required licence notices/).check();
-    await build.click();
-    const candidate = page.getByRole("link", { name: "Download candidate JAR" });
-    await expect(candidate).toBeVisible({ timeout: 65_000 });
-    const candidateDownload = page.waitForEvent("download");
-    await candidate.click();
-    const jar = await candidateDownload;
-    expect(jar.suggestedFilename()).toBe("modbackport-forge-1.17.1-candidate.jar");
-    expect(await jar.failure()).toBeNull();
-    await expect(page.locator("p").filter({ hasText: /^Game test not run$/ })).toBeVisible();
-  }
 });
 
-test("review automatic source changes and build from one JAR upload", async ({ page }) => {
+test("build with automatic source changes from one JAR upload", async ({ page }) => {
   const fixture = `${fixtures}/adaptation.jar`;
   test.skip(!fixtures || !existsSync(fixture) || process.env.SOURCE_BUILD_ENABLED !== "true", "requires the Forge adaptation fixture");
   test.setTimeout(150_000);
@@ -142,24 +134,14 @@ test("review automatic source changes and build from one JAR upload", async ({ p
   await page.getByLabel("Password").fill("a long browser test passphrase");
   await page.getByRole("button", { name: "Create account" }).click();
   await page.getByLabel("Mod JAR").setInputFiles(fixture);
-  await page.getByLabel("Modrinth project", { exact: false }).fill("other");
-  await page.getByLabel(/I have permission to recover source/).check();
-  await page.getByRole("button", { name: "Inspect and recover source" }).click();
-  const analyze = page.getByRole("button", { name: "Analyze recovered source" });
-  await expect(analyze).toBeVisible({ timeout: 65_000 });
-  await analyze.click();
-  const adapt = page.getByRole("button", { name: "Apply supported source changes" });
-  await expect(adapt).toBeDisabled({ timeout: 65_000 });
-  await page.getByLabel(/I have permission to adapt this source/).check();
-  await adapt.click();
+  await page.getByRole("button", { name: "Start backport" }).click();
   const adapted = page.getByRole("link", { name: "Download adapted source ZIP" });
-  await expect(adapted).toBeVisible({ timeout: 65_000 });
+  await expect(adapted).toBeVisible({ timeout: 95_000 });
   const nextDownload = page.waitForEvent("download");
   await adapted.click();
   expect((await nextDownload).suggestedFilename()).toBe("modbackport-adapted-source.zip");
-  await expect(page.getByText("1 supported change", { exact: true })).toBeVisible();
-  await page.getByLabel(/I reviewed this ZIP, included required licence notices/).check();
-  await page.getByRole("button", { name: "Build reviewed ZIP" }).click();
+  await expect(page.getByText("4 supported changes", { exact: true })).toBeVisible();
+  await expect(page.getByText(/Set the Minecraft requirement to 1\.17\.1/)).toBeVisible();
   await expect(page.getByRole("link", { name: "Download candidate JAR" })).toBeVisible({ timeout: 65_000 });
   await expect(page.locator("p").filter({ hasText: /^Game test not run$/ })).toBeVisible();
 });

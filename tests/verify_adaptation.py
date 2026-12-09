@@ -10,6 +10,14 @@ from candidate_fixture import MANIFEST, NOTICE
 from processor.candidate_builder import build_result
 from processor.launcher import run_candidate, run_recovery
 
+RESOURCES = {
+    "assets/candidateprobe/lang/en_us.json": b'{"item.candidateprobe.item":"Candidate item"}',
+    "data/candidateprobe/tags/items/probe.json": b'{"replace":false,"values":["minecraft:stone"]}',
+}
+MANIFEST_PATH = "META-INF/mods.toml"
+NEWER_MANIFEST = (MANIFEST.replace(b"[37,38)", b"[47,)").replace(b"[1.17.1]", b"[1.20.1]")
+                  .replace(b"[37.1.1]", b"[47.1.0,)"))
+
 
 def original_fixture(directory: Path) -> Path:
     # These compile-only declarations create the newer symbolic reference.
@@ -51,8 +59,10 @@ public final class AdaptationProbe {
     original = directory / "original.jar"
     with ZipFile(original, "w") as jar:
         jar.write(classes / "example/AdaptationProbe.class", "example/AdaptationProbe.class")
-        jar.writestr("META-INF/mods.toml", MANIFEST)
+        jar.writestr(MANIFEST_PATH, NEWER_MANIFEST)
         jar.writestr("LICENSE.txt", NOTICE)
+        for name, data in RESOURCES.items():
+            jar.writestr(name, data)
     return original
 
 
@@ -65,7 +75,7 @@ def verify(analyzer: Path, fixture_output: Path | None = None) -> None:
         source = root / "recovered.zip"
         source.write_bytes(recovered[1:])
         status, detail, candidate = build_result(run_candidate(recovered[1:], local=True))
-        assert status == "failed" and candidate is None and "compilation failed" in detail, (status, detail)
+        assert status == "not_run" and candidate is None and "JavaFML version range" in detail, (status, detail)
         adapted = root / "adapted.zip"
         result = subprocess.run(
             ["java", "-jar", analyzer, "adapt", "--authorized", source, adapted],
@@ -74,20 +84,26 @@ def verify(analyzer: Path, fixture_output: Path | None = None) -> None:
         changes = json.loads(result.stdout)["changes"]
         assert [(change["file"], change["method"]) for change in changes] == [
             ("src/main/java/example/AdaptationProbe.java", "fromNamespaceAndPath"),
+            (f"src/main/resources/{MANIFEST_PATH}", "targetJavaFml"),
+            (f"src/main/resources/{MANIFEST_PATH}", "targetMinecraft"),
+            (f"src/main/resources/{MANIFEST_PATH}", "targetForge"),
         ], changes
         status, detail, candidate = build_result(run_candidate(adapted.read_bytes(), local=True))
         assert status == "passed" and candidate is not None, (status, detail)
         output = root / "candidate.jar"
         output.write_bytes(candidate)
         with ZipFile(output) as jar:
-            assert jar.read("META-INF/mods.toml") == MANIFEST and jar.read("LICENSE.txt") == NOTICE
+            assert jar.read(MANIFEST_PATH) == MANIFEST.replace(b"[37,38)", b"[37]")
+            assert jar.read("LICENSE.txt") == NOTICE
+            for name, data in RESOURCES.items():
+                assert jar.read(name) == data
             contents = jar.read("example/AdaptationProbe.class")
             assert contents[:8] == bytes.fromhex("cafebabe0000003c")
             assert b"<init>" in contents and b"fromNamespaceAndPath" not in contents
         if fixture_output is not None:
             with fixture_output.open("xb") as destination:
                 destination.write(original.read_bytes())
-    print("Recovered fixture failed before the rewrite and built a Forge 1.17.1 Java 16 candidate after it.")
+    print("Recovered fixture built after the rewrite and kept its original game resources.")
     print("Game test not run.")
 
 

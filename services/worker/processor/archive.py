@@ -53,6 +53,11 @@ def manifest(raw: bytes) -> dict[str, str]:
     return result
 
 
+def is_mixin_metadata(path: str) -> bool:
+    name = path.rsplit("/", 1)[-1].lower()
+    return name.endswith(".json") and any(part in {"mixin", "mixins", "refmap"} for part in name.split("."))
+
+
 def check_central_directory(data: bytes) -> None:
     # Check the directory before ZipFile allocates a ZipInfo object per entry.
     mark = data.rfind(b"PK\x05\x06", max(0, len(data) - 65557))

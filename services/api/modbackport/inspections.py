@@ -13,8 +13,8 @@ from starlette.concurrency import run_in_threadpool
 from starlette.datastructures import UploadFile
 from starlette.formparsers import MultiPartException
 
-from modcontracts.report import CompatibilityReport
-from modcontracts.source_report import GameTestStatus, SourceCompatibilityReport
+from modcontracts.report import CompatibilityReport, GameTestStatus
+from modcontracts.source_report import SourceCompatibilityReport
 from processor.candidate_builder import CANDIDATE_CAP
 from processor.source_recovery import RECOVERY_CAP
 from . import storage
@@ -52,7 +52,7 @@ def missing() -> ApiError:
 def intake(
     owner: UUID, filename: str, stream: BinaryIO, project: str | None, consent: bool, compile_requested: bool = False,
     build_requested: bool = False, recovery_requested: bool = False, *, derived_from: UUID | None = None,
-    adaptation_requested: bool = False,
+    adaptation_requested: bool = False, automatic_backport: bool = False,
 ) -> JobCreated:
     filename = re.sub(r"[\x00-\x1f\x7f]", "", filename.replace("\\", "/").rsplit("/", 1)[-1])[-255:]
     source_upload = filename.lower().endswith(".zip")
@@ -60,11 +60,17 @@ def intake(
         raise ApiError(503, "source_analysis_unavailable", "Source ZIP analysis is unavailable on this installation.")
     if source_upload and consent:
         raise ApiError(422, "source_lookup_unsupported", "Source ZIPs do not support Modrinth file-hash lookups.")
+    if automatic_backport:
+        if source_upload or compile_requested or build_requested or recovery_requested:
+            raise ApiError(422, "backport_requires_jar", "Start an automatic backport with a single mod JAR.")
+        if not (SOURCE_ANALYSIS_ENABLED and SOURCE_BUILD_ENABLED and SOURCE_RECOVERY_ENABLED):
+            raise ApiError(503, "backport_unavailable", "Automatic JAR backports are unavailable on this installation.")
+        build_requested = recovery_requested = adaptation_requested = True
     if compile_requested and not source_upload:
         raise ApiError(422, "compile_requires_source", "The Java compile check requires a source ZIP.")
     if compile_requested and not SOURCE_COMPILE_ENABLED:
         raise ApiError(503, "source_compile_unavailable", "The Java compile check is unavailable on this installation.")
-    if build_requested and not source_upload:
+    if build_requested and not (source_upload or automatic_backport):
         raise ApiError(422, "build_requires_source", "A candidate build requires a reviewed source ZIP.")
     if build_requested and compile_requested:
         raise ApiError(422, "choose_build_or_compile", "Choose a Java compile check or a candidate build.")
@@ -138,7 +144,7 @@ class LimitMultipart:
 
 @router.post("/inspections", status_code=202, dependencies=[Depends(origin)], openapi_extra={
     "requestBody": {"required": True, "content": {"multipart/form-data": {"schema": {"type": "object", "required": ["jar"], "properties": {
-        "jar": {"type": "string", "format": "binary"}, "project": {"type": "string"}, "hash_consent": {"type": "boolean"}, "compile_check": {"type": "boolean"}, "build_reviewed": {"type": "boolean"}, "recovery_approved": {"type": "boolean"},
+        "jar": {"type": "string", "format": "binary"}, "project": {"type": "string"}, "hash_consent": {"type": "boolean"}, "compile_check": {"type": "boolean"}, "build_reviewed": {"type": "boolean"}, "recovery_approved": {"type": "boolean"}, "automatic_backport": {"type": "boolean"},
     }}}}}
 })
 async def create(request: Request, owner: Owner) -> JobCreated:
@@ -149,7 +155,7 @@ async def create(request: Request, owner: Owner) -> JobCreated:
     if not request.headers.get("content-type", "").lower().startswith("multipart/form-data;"):
         raise ApiError(415, "unsupported_media", "Send a multipart archive upload.")
     try:
-        async with request.form(max_files=1, max_fields=5, max_part_size=256) as form:
+        async with request.form(max_files=1, max_fields=6, max_part_size=256) as form:
             jar, project, consent = form.get("jar"), form.get("project") or None, form.get("hash_consent", "false")
             if not isinstance(jar, UploadFile) or not jar.filename:
                 raise ApiError(422, "missing_jar", "Select a JAR or source ZIP.")
@@ -165,9 +171,13 @@ async def create(request: Request, owner: Owner) -> JobCreated:
                 raise ApiError(422, "invalid_build_review", "Confirm that you reviewed the exact ZIP and checked its licence and official releases.")
             recovery_approved = form.get("recovery_approved", "false")
             if recovery_approved not in ("true", "false"):
-                raise ApiError(422, "invalid_recovery_approval", "Confirm permission to recover this JAR and check official releases.")
+                raise ApiError(422, "invalid_recovery_approval", "Choose whether to recover source from the JAR.")
+            automatic_backport = form.get("automatic_backport", "false")
+            if automatic_backport not in ("true", "false"):
+                raise ApiError(422, "invalid_backport_mode", "Choose whether to start an automatic JAR backport.")
             return await run_in_threadpool(
                 intake, owner.id, jar.filename, jar.file, project, consent == "true", compile_check == "true", build_reviewed == "true", recovery_approved == "true",
+                automatic_backport=automatic_backport == "true",
             )
     except Exception:
         if getattr(request.state, "upload_limit_reached", False):
@@ -225,8 +235,12 @@ def report(job_id: UUID, owner: Owner) -> CompatibilityReport | SourceCompatibil
         stored = db.get(Report, job_id)
         if stored is None:
             raise ApiError(409, "report_unavailable", "This inspection has no report available.")
-        model = SourceCompatibilityReport if upload.filename.lower().endswith(".zip") else CompatibilityReport
-        return model.model_validate(stored.payload)
+        return parse_report(upload, stored)
+
+
+def parse_report(upload: Upload, stored: Report) -> CompatibilityReport | SourceCompatibilityReport:
+    model = SourceCompatibilityReport if upload.filename.lower().endswith(".zip") else CompatibilityReport
+    return model.model_validate(stored.payload)
 
 
 @router.get("/inspections/{job_id}/candidate", response_class=Response, responses={
@@ -238,7 +252,7 @@ def download_candidate(job_id: UUID, owner: Owner) -> Response:
         stored = db.get(Report, job.id)
         if not job.build_requested or stored is None:
             raise missing()
-        result = SourceCompatibilityReport.model_validate(stored.payload)
+        result = parse_report(upload, stored)
         if result.verification.build != "passed" or result.candidate is None:
             raise missing()
         key = storage.candidate_key(upload.id)
@@ -364,8 +378,9 @@ def request_source_adaptation(job_id: UUID, review: SourceBuildReview, owner: Ow
 })
 def download_adapted_source(job_id: UUID, owner: Owner) -> Response:
     with Session() as db:
-        job, upload, stored = completed_source(db, owner.id, job_id)
-        adapted = SourceCompatibilityReport.model_validate(stored.payload).adapted_source if job.adaptation_requested else None
+        job, upload = owned(db, owner.id, job_id)
+        stored = db.get(Report, job.id)
+        adapted = parse_report(upload, stored).adapted_source if job.adaptation_requested and stored is not None else None
         if adapted is None:
             raise missing()
         key = storage.adaptation_key(upload.id)
@@ -394,7 +409,7 @@ def read_artifact(
 
 
 @router.post("/inspections/{job_id}/game-test", dependencies=[Depends(origin)])
-def record_game_test(job_id: UUID, update: GameTestUpdate, owner: Owner) -> SourceCompatibilityReport:
+def record_game_test(job_id: UUID, update: GameTestUpdate, owner: Owner) -> CompatibilityReport | SourceCompatibilityReport:
     with Session.begin() as db:
         job, upload = owned(db, owner.id, job_id, lock_upload=True)
         if upload.expires_at <= now() or not job.build_requested:
@@ -402,7 +417,7 @@ def record_game_test(job_id: UUID, update: GameTestUpdate, owner: Owner) -> Sour
         stored = db.get(Report, job.id)
         if stored is None:
             raise missing()
-        result = SourceCompatibilityReport.model_validate(stored.payload)
+        result = parse_report(upload, stored)
         if result.verification.build != "passed" or result.candidate is None:
             raise missing()
         if result.candidate.sha256 != update.candidate_sha256:
@@ -411,6 +426,7 @@ def record_game_test(job_id: UUID, update: GameTestUpdate, owner: Owner) -> Sour
             result.verification.game_test = update.status
             result.game_test_recorded_at = now() if update.status != "not_run" else None
             stored.payload = result.model_dump(mode="json")
+            job.updated_at = now()
         return result
 
 

@@ -9,15 +9,19 @@ from processor.source_recovery import stage_input
 
 
 class RecoveryTests(unittest.TestCase):
-    def test_stages_only_root_classes_and_small_review_metadata(self):
+    def test_stages_classes_metadata_and_game_resources(self):
         data = archive({
             "example/Mod.class": b"class bytes",
             "META-INF/versions/17/example/Mod.class": b"alternate bytes",
             "META-INF/mods.toml": b"forge metadata",
+            "META-INF/MANIFEST.MF": b"Manifest-Version: 1.0\r\n\r\n",
             "pack.mcmeta": b"pack metadata",
             "LICENSE.txt": b"licence notice",
             "assets/example/dragon.png": b"texture",
             "assets/example/library.jar": b"nested archive",
+            "data/example/recipes/dragon.json": b'{}',
+            "data/example/library.ZIP": b"nested archive",
+            "data/example/Hidden.class": b"bundled class",
             "build.gradle": b"uploaded build script",
         })
         with TemporaryDirectory() as directory:
@@ -29,6 +33,8 @@ class RecoveryTests(unittest.TestCase):
         self.assertEqual(metadata, {
             "src/main/resources/META-INF/mods.toml": b"forge metadata",
             "src/main/resources/pack.mcmeta": b"pack metadata",
+            "src/main/resources/assets/example/dragon.png": b"texture",
+            "src/main/resources/data/example/recipes/dragon.json": b'{}',
             "LICENSE.txt": b"licence notice",
         })
 
@@ -43,3 +49,16 @@ class RecoveryTests(unittest.TestCase):
             data = archive({"example/Mod.class": b"class bytes", "fabric.mod.json": b'{"id":"example"}'})
             metadata = stage_input(data, Path(directory) / "classes.jar")
         self.assertEqual(metadata, {"src/main/resources/fabric.mod.json": b'{"id":"example"}'})
+
+    def test_preserves_runtime_configuration_without_extracting_bundled_jars(self):
+        configuration = {
+            "META-INF/MANIFEST.MF": b"Manifest-Version: 1.0\r\nMixinConfigs: example.mixins.json\r\n\r\n",
+            "example.mixins.json": b'{"required": true}',
+            "example.refmap.json": b"{}",
+            "META-INF/jarjar/metadata.json": b'{"jars": []}',
+            "META-INF/mods.toml": b"forge metadata",
+        }
+        data = archive({**configuration, "example/Mod.class": b"class bytes", "META-INF/jarjar/library.jar": b"library"})
+        with TemporaryDirectory() as directory:
+            metadata = stage_input(data, Path(directory) / "classes.jar")
+        self.assertEqual(metadata, {f"src/main/resources/{name}": data for name, data in configuration.items()})

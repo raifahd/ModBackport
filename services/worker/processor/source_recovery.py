@@ -10,16 +10,16 @@ from zipfile import BadZipFile, ZIP_DEFLATED, ZipFile
 from zlib import error as ZlibError
 
 if __package__:
-    from .archive import INPUT_CAP, MAX_METADATA, InvalidArchive, check_central_directory, checked_entries
+    from .archive import INPUT_CAP, MAX_METADATA, InvalidArchive, check_central_directory, checked_entries, is_mixin_metadata, manifest
 else:
     sys.path.insert(0, str(Path(__file__).resolve().parent))
-    from archive import INPUT_CAP, MAX_METADATA, InvalidArchive, check_central_directory, checked_entries
+    from archive import INPUT_CAP, MAX_METADATA, InvalidArchive, check_central_directory, checked_entries, is_mixin_metadata, manifest
 
 MOD_MANIFESTS = {
     "META-INF/mods.toml", "META-INF/neoforge.mods.toml", "neoforge.mods.toml",
     "fabric.mod.json", "quilt.mod.json", "mcmod.info",
 }
-REVIEW_METADATA = MOD_MANIFESTS | {"pack.mcmeta"}
+REVIEW_METADATA = MOD_MANIFESTS | {"pack.mcmeta", "META-INF/jarjar/metadata.json"}
 NOTICE_NAME = re.compile(r"(licen[cs]e|copying|copyright|notice)([-_][\w.-]+|\.(txt|md|rst))?", re.IGNORECASE)
 RECOVERY_CAP = 16 * 1024 * 1024
 
@@ -31,13 +31,24 @@ def stage_input(data: bytes, classes: Path) -> dict[str, bytes]:
     with ZipFile(BytesIO(data)) as jar, ZipFile(classes, "w", ZIP_DEFLATED) as bytecode:
         for entry in checked_entries(jar):
             name = entry.filename
-            if not entry.is_dir() and name.endswith(".class") and not name.startswith("META-INF/"):
-                bytecode.writestr(name, jar.read(entry))
-                count += 1
-            elif not entry.is_dir() and (name in REVIEW_METADATA or NOTICE_NAME.fullmatch(name)):
+            if entry.is_dir():
+                continue
+            if name.casefold() == "meta-inf/manifest.mf":
                 if entry.file_size > MAX_METADATA:
                     raise InvalidArchive("metadata_size_limit")
-                path = f"src/main/resources/{name}" if name in REVIEW_METADATA else name
+                metadata = jar.read(entry)
+                if "mixinconfigs" in manifest(metadata):
+                    resources[f"src/main/resources/{name}"] = metadata
+            elif name.startswith(("assets/", "data/")):
+                if not name.lower().endswith((".class", ".jar", ".zip")):
+                    resources[f"src/main/resources/{name}"] = jar.read(entry)
+            elif name.endswith(".class") and not name.startswith("META-INF/"):
+                bytecode.writestr(name, jar.read(entry))
+                count += 1
+            elif name in REVIEW_METADATA or is_mixin_metadata(name) or NOTICE_NAME.fullmatch(name):
+                if entry.file_size > MAX_METADATA:
+                    raise InvalidArchive("metadata_size_limit")
+                path = name if NOTICE_NAME.fullmatch(name) else f"src/main/resources/{name}"
                 resources[path] = jar.read(entry)
     if not any(f"src/main/resources/{manifest}" in resources for manifest in MOD_MANIFESTS) or count == 0:
         raise InvalidArchive("mod_manifest_or_classes_missing")

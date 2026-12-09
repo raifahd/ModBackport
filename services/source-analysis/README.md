@@ -78,9 +78,9 @@ mkdir -p .modbackport-private
 PYTHONPATH=services/worker python3 -m processor.source_recovery --authorized /path/to/forge-mod.jar .modbackport-private/review.zip
 ```
 
-The command runs in an offline disposable container. The review ZIP holds recovered Java and the original Forge manifest, pack metadata and available root licence notices. Assets, nested JARs and uploaded build scripts stay in the original JAR. Review reconstructed code and resolve the original game's member names before changing APIs or compiling. The normal source scanner can read the review ZIP. Keep it private and check permission separately before sharing a build.
+The command runs in an offline disposable container. The review ZIP holds recovered Java, the original Forge manifest, pack metadata, available root licence notices, and the original resources under `assets/` and `data/`. It also retains Mixin and Forge Jar-in-Jar configuration for review. Nested archives and uploaded build scripts stay in the original JAR. The candidate builder reports Mixin and Jar-in-Jar support as build blockers. Review reconstructed code, resolve the original game's member names and check whether resource formats need changes for 1.17.1. The normal source scanner can read the review ZIP. Keep it private and check permission separately before sharing a build.
 
-The dashboard can run this recovery step when `SOURCE_RECOVERY_ENABLED=true` and the recovery image is available. Upload a JAR and confirm permission and the release check. From the report, download the recovered source ZIP or choose **Analyze recovered source** when source analysis is enabled. Recovery recognizes Forge, NeoForge, Fabric, Quilt and legacy Forge manifests.
+The dashboard can run this recovery step when `SOURCE_RECOVERY_ENABLED=true` and the recovery image is available. Upload a JAR and choose **Start backport**. From the report, download the recovered source ZIP or choose **Analyze recovered source** when source analysis is enabled. Recovery recognizes Forge, NeoForge, Fabric, Quilt and legacy Forge manifests.
 
 ## Check a port with pinned local libraries
 
@@ -105,7 +105,9 @@ java -jar services/source-analysis/target/source-analysis.jar adapt --authorized
 
 This pass replaces selected calls to Minecraft’s newer `ResourceLocation` factories with the equivalent 1.17.1 constructors. It handles direct calls with string literals and an explicit import or fully qualified class name. Ambiguous names, calls that contain comments and unsupported calls stay for review. The command preserves the original ZIP and only writes an adapted ZIP when it applies a change. Review the revised source and run a Forge candidate build before testing it in the game.
 
-In the dashboard, open a completed source report and choose **Apply supported source changes** after confirming permission. Review the changed lines and **Download adapted source ZIP**. With candidate builds enabled, use **Build reviewed ZIP** from that report to build the adapted copy.
+The same pass can retarget literal JavaFML, Minecraft and Forge version requirements in `mods.toml` when a simple numeric range requires a newer version. It sets those entries to the exact build target. Compatible ranges, other dependencies and ranges that need interpretation stay as written. These proposed metadata edits still require a compatible build and a game test.
+
+In the dashboard, open a completed source report and choose **Apply supported source changes**. Review the changed lines and **Download adapted source ZIP**. With candidate builds enabled, use **Build reviewed ZIP** from that report to build the adapted copy.
 
 ## Build a reviewed Forge candidate locally
 

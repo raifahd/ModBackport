@@ -18,7 +18,7 @@ import org.tomlj.TomlPosition;
 import org.tomlj.TomlTable;
 
 final class SourceMetadata {
-    private static final int MAX_MANIFEST_BYTES = 64 * 1024;
+    static final int MAX_MANIFEST_BYTES = 64 * 1024;
     private static final int MAX_MANIFESTS = 16;
     private static final int MAX_FINDINGS = 150;
     private static final Set<String> LICENCE_NAMES = Set.of("license", "licence", "copying");
@@ -109,7 +109,7 @@ final class SourceMetadata {
         }
     }
 
-    private static boolean usesNeoForge(TomlTable dependencies) {
+    static boolean usesNeoForge(TomlTable dependencies) {
         if (dependencies == null) {
             return false;
         }

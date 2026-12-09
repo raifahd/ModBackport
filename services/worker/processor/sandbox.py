@@ -2,8 +2,8 @@ import json
 import socket
 from typing import Literal
 
-from modcontracts.report import Metadata
-from modcontracts.source_report import AdaptationResult, SourceCompileResult, SourceScan
+from modcontracts.report import AdaptationResult, Metadata
+from modcontracts.source_report import SourceCompileResult, SourceScan
 from .archive import INPUT_CAP, OUTPUT_CAP, InvalidArchive
 from .candidate_builder import CANDIDATE_CAP, build_result
 from .launcher import ADAPTATION_OUTPUT, RECOVERY_CAP, RECOVERY_PATH, RECOVERY_TIMEOUT

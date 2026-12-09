@@ -58,6 +58,11 @@ final class SourceAdaptation {
                     }
                     if (entry.getName().endsWith(".java") && size <= SourceFiles.MAX_FILE_BYTES) {
                         bytes = adaptJava(entry.getName(), bytes, changes);
+                    } else if (ForgeManifestAdaptation.accepts(entry.getName()) && size <= SourceMetadata.MAX_MANIFEST_BYTES) {
+                        bytes = ForgeManifestAdaptation.adapt(entry.getName(), bytes, changes);
+                        if (changes.size() > MAX_CHANGES) {
+                            throw new IOException("The source ZIP exceeds the adaptation change limit.");
+                        }
                     }
                     total += bytes.length;
                     if (total > MAX_CONTENT_BYTES) {

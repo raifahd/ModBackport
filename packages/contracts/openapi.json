@@ -154,6 +154,9 @@
                   },
                   "recovery_approved": {
                     "type": "boolean"
+                  },
+                  "automatic_backport": {
+                    "type": "boolean"
                   }
                 }
               }
@@ -698,7 +701,15 @@
             "content": {
               "application/json": {
                 "schema": {
-                  "$ref": "#/components/schemas/SourceCompatibilityReport"
+                  "anyOf": [
+                    {
+                      "$ref": "#/components/schemas/CompatibilityReport"
+                    },
+                    {
+                      "$ref": "#/components/schemas/SourceCompatibilityReport"
+                    }
+                  ],
+                  "title": "Response Record Game Test V1 Inspections  Job Id  Game Test Post"
                 }
               }
             }
@@ -1019,6 +1030,63 @@
       },
       "CompatibilityReport": {
         "properties": {
+          "build_detail": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Build Detail"
+          },
+          "candidate": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/CandidateArtifact"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "adaptation_detail": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Adaptation Detail"
+          },
+          "adapted_source": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/AdaptedSource"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "verification": {
+            "$ref": "#/components/schemas/Verification"
+          },
+          "game_test_recorded_at": {
+            "anyOf": [
+              {
+                "type": "string",
+                "format": "date-time"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Game Test Recorded At"
+          },
           "schema_version": {
             "type": "integer",
             "const": 1,
@@ -1071,13 +1139,16 @@
             },
             "type": "array",
             "title": "Limitations"
-          },
-          "verification": {
-            "$ref": "#/components/schemas/Verification"
           }
         },
         "type": "object",
         "required": [
+          "build_detail",
+          "candidate",
+          "adaptation_detail",
+          "adapted_source",
+          "verification",
+          "game_test_recorded_at",
           "schema_version",
           "target",
           "input_evidence",
@@ -1086,8 +1157,7 @@
           "recovery_detail",
           "recovered_source",
           "findings",
-          "limitations",
-          "verification"
+          "limitations"
         ],
         "title": "CompatibilityReport"
       },
@@ -2027,7 +2097,10 @@
             "enum": [
               "parse",
               "withDefaultNamespace",
-              "fromNamespaceAndPath"
+              "fromNamespaceAndPath",
+              "targetJavaFml",
+              "targetMinecraft",
+              "targetForge"
             ],
             "title": "Method"
           }
@@ -2042,48 +2115,6 @@
       },
       "SourceCompatibilityReport": {
         "properties": {
-          "schema_version": {
-            "type": "integer",
-            "const": 1,
-            "title": "Schema Version",
-            "default": 1
-          },
-          "target": {
-            "$ref": "#/components/schemas/Target"
-          },
-          "input_evidence": {
-            "$ref": "#/components/schemas/InputEvidence"
-          },
-          "source_analysis": {
-            "$ref": "#/components/schemas/SourceAnalysis"
-          },
-          "forge_dependencies": {
-            "items": {
-              "$ref": "#/components/schemas/ForgeDependency"
-            },
-            "type": "array",
-            "title": "Forge Dependencies"
-          },
-          "official_release_lookup": {
-            "anyOf": [
-              {
-                "$ref": "#/components/schemas/Lookup"
-              },
-              {
-                "type": "null"
-              }
-            ]
-          },
-          "compile_check": {
-            "anyOf": [
-              {
-                "$ref": "#/components/schemas/SourceCompileResult"
-              },
-              {
-                "type": "null"
-              }
-            ]
-          },
           "build_detail": {
             "anyOf": [
               {
@@ -2127,7 +2158,7 @@
             ]
           },
           "verification": {
-            "$ref": "#/components/schemas/SourceVerification"
+            "$ref": "#/components/schemas/Verification"
           },
           "game_test_recorded_at": {
             "anyOf": [
@@ -2140,23 +2171,65 @@
               }
             ],
             "title": "Game Test Recorded At"
+          },
+          "schema_version": {
+            "type": "integer",
+            "const": 1,
+            "title": "Schema Version",
+            "default": 1
+          },
+          "target": {
+            "$ref": "#/components/schemas/Target"
+          },
+          "input_evidence": {
+            "$ref": "#/components/schemas/InputEvidence"
+          },
+          "source_analysis": {
+            "$ref": "#/components/schemas/SourceAnalysis"
+          },
+          "forge_dependencies": {
+            "items": {
+              "$ref": "#/components/schemas/ForgeDependency"
+            },
+            "type": "array",
+            "title": "Forge Dependencies"
+          },
+          "official_release_lookup": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/Lookup"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "compile_check": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/SourceCompileResult"
+              },
+              {
+                "type": "null"
+              }
+            ]
           }
         },
         "type": "object",
         "required": [
+          "build_detail",
+          "candidate",
+          "adaptation_detail",
+          "adapted_source",
+          "verification",
+          "game_test_recorded_at",
           "schema_version",
           "target",
           "input_evidence",
           "source_analysis",
           "forge_dependencies",
           "official_release_lookup",
-          "compile_check",
-          "build_detail",
-          "candidate",
-          "adaptation_detail",
-          "adapted_source",
-          "verification",
-          "game_test_recorded_at"
+          "compile_check"
         ],
         "title": "SourceCompatibilityReport"
       },
@@ -2233,36 +2306,6 @@
           "symbol"
         ],
         "title": "SourceFinding"
-      },
-      "SourceVerification": {
-        "properties": {
-          "build": {
-            "type": "string",
-            "enum": [
-              "not_run",
-              "failed",
-              "passed"
-            ],
-            "title": "Build",
-            "default": "not_run"
-          },
-          "game_test": {
-            "type": "string",
-            "enum": [
-              "not_run",
-              "passed",
-              "failed"
-            ],
-            "title": "Game Test",
-            "default": "not_run"
-          }
-        },
-        "type": "object",
-        "required": [
-          "build",
-          "game_test"
-        ],
-        "title": "SourceVerification"
       },
       "Target": {
         "properties": {
@@ -2347,7 +2390,11 @@
           },
           "game_test": {
             "type": "string",
-            "const": "not_run",
+            "enum": [
+              "not_run",
+              "passed",
+              "failed"
+            ],
             "title": "Game Test",
             "default": "not_run"
           }

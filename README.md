@@ -11,7 +11,7 @@ ModBackport helps Minecraft Java Edition mod authors evaluate a prospective back
 | Fabric, Quilt, or NeoForge source metadata | Recognized loader evidence and a migration warning. Projects with several loaders get a prompt to identify the Forge source set. |
 | Other languages, custom toolchains, or multiple modules | Some archive and declaration evidence may be available. Compilation checks have deliberately narrower coverage. |
 
-Source reports can be compared, and a local tool can make a reviewable patch from two authorized source ZIPs. ModBackport has not yet built an installable backport from an uploaded mod.
+With source recovery, analysis and candidate builds enabled, **Start backport** takes one mod JAR through recovery, supported changes and a candidate build. The same report shows the changes, a download when the build succeeds, or the blocker when it cannot finish. Uploading the identical original JAR can reuse a private candidate you marked as passed in Minecraft while its report is still available. Other mods may still need code changes, dependencies or build support that the automatic workflow does not provide.
 
 ## Local development
 

@@ -2,15 +2,17 @@ import { useState } from "react";
 import { ReleaseCheck } from "./release-check";
 import { api, message, type JarReport } from "@/lib/api";
 import { Button, buttonClass } from "./ui/button";
+import { AdaptationChanges, CandidateDownload } from "./candidate-download";
 
 function list(values: string[]) {
   return values.join(", ") || "No declaration found";
 }
 
-export function ReportView({ jobId, report, onAnalyze }: {
+export function ReportView({ jobId, report, onAnalyze, onReport }: {
   jobId: string;
   report: JarReport;
   onAnalyze?: (job: { id: string }) => void;
+  onReport: (result: JarReport) => void;
 }) {
   const { input_evidence: input, metadata, official_release_lookup: lookup, verification } = report;
   const blockers = report.findings.filter((finding) => finding.severity === "error");
@@ -31,10 +33,21 @@ export function ReportView({ jobId, report, onAnalyze }: {
   }
   return <article className="panel stack report">
     <div><p className="eyebrow">Forge {report.target.forge} · Java {report.target.java}</p><h2>Compatibility report</h2></div>
+    {report.build_detail && <section aria-label="Backport result" className="stack">
+      <h3>{verification.build === "passed" ? "Backport ready to download" : "Backport needs more work"}</h3>
+      <p>{report.build_detail}</p>
+      {report.candidate && <p aria-live="polite">Game test <strong>{verification.game_test.replaceAll("_", " ")}</strong></p>}
+      <CandidateDownload jobId={jobId} report={report} onReport={onReport} />
+    </section>}
+    {report.adaptation_detail && <section className="stack">
+      <h3>Source changes for Forge 1.17.1</h3>
+      <p>{report.adaptation_detail}</p>
+      {report.adapted_source && <AdaptationChanges jobId={jobId} adapted={report.adapted_source} />}
+    </section>}
     <section aria-label="Target assessment">
-      <h3>{blockers.length ? "This JAR has blockers for Forge 1.17.1" : "Runtime compatibility is unverified"}</h3>
+      <h3>{blockers.length ? "Original JAR blockers for Forge 1.17.1" : "Runtime compatibility is unverified"}</h3>
       {blockers.length > 0 && <ul>{blockers.map((finding) => <li key={finding.code}>{finding.message}</li>)}</ul>}
-      <p className="muted">Builds and game tests have not been run for this JAR.</p>
+      <p className="muted">These checks describe the original upload. Any backport is built and tested separately.</p>
     </section>
     <dl className="grid-details">
       <div><dt>Archive</dt><dd>{input.filename}</dd></div>
@@ -47,6 +60,7 @@ export function ReportView({ jobId, report, onAnalyze }: {
       <h3>Source recovery</h3>
       <p>{report.recovery_detail}</p>
       {report.recovered_source && <>
+        {metadata.manifest.mixinconfigs && <p>This JAR declares Mixins, which change Minecraft code at runtime. The automatic builder needs custom support to carry those changes into a backport.</p>}
         <div><a className={buttonClass()} href={`/api/v1/inspections/${jobId}/recovered-source`} download>Download recovered source ZIP</a></div>
         {onAnalyze && <>
           <p className="muted">Analysis creates its own private inspection with a separate expiry.</p>
@@ -87,9 +101,9 @@ export function ReportView({ jobId, report, onAnalyze }: {
       <ul>{report.limitations.map((limitation) => <li key={limitation}>{limitation}</li>)}</ul>
       <ul>{Object.entries(metadata.skipped).map(([code, count]) => <li key={code}>{code.replaceAll("_", " ")} · {count}</li>)}</ul>
     </section>
-    <section>
+    {!report.build_detail && <section>
       <h3>Verification</h3>
       <dl className="grid-details"><div><dt>Build</dt><dd>{verification.build === "not_run" ? "Not run" : verification.build}</dd></div><div><dt>Game test</dt><dd>{verification.game_test === "not_run" ? "Not run" : verification.game_test}</dd></div></dl>
-    </section>
+    </section>}
   </article>;
 }

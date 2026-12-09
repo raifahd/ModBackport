@@ -14,12 +14,14 @@ from zipfile import BadZipFile, ZIP_DEFLATED, ZipFile
 from zlib import error as ZlibError
 
 if __package__:
-    from .archive import INPUT_CAP, MAX_METADATA, InvalidArchive, check_central_directory, checked_entries
+    from .archive import INPUT_CAP, MAX_METADATA, InvalidArchive, check_central_directory, checked_entries, is_mixin_metadata
+    from .archive import manifest as parse_manifest
     from .version_ranges import includes_version
 else:
     # Python's isolated mode omits the script directory from the import path.
     sys.path.insert(0, str(Path(__file__).resolve().parent))
-    from archive import INPUT_CAP, MAX_METADATA, InvalidArchive, check_central_directory, checked_entries
+    from archive import INPUT_CAP, MAX_METADATA, InvalidArchive, check_central_directory, checked_entries, is_mixin_metadata
+    from archive import manifest as parse_manifest
     from version_ranges import includes_version
 
 CANDIDATE_CAP = 16 * 1024 * 1024
@@ -114,6 +116,20 @@ def stage(data: bytes, work: Path) -> tuple[list[Path], Path]:
         if len(layouts) != 1:
             raise BuildProblem("Use one Forge module with src/main/java and src/main/resources in the ZIP.")
         (root, contents), = layouts.items()
+        resource_entries = {
+            "/".join(parts).casefold(): entry for entry, kind, parts in contents
+            if kind == "resources" and not entry.is_dir()
+        }
+        jar_manifest = resource_entries.get("meta-inf/manifest.mf")
+        uses_mixins = any(is_mixin_metadata(name) for name in resource_entries)
+        if jar_manifest is not None and jar_manifest.file_size <= MAX_METADATA:
+            uses_mixins |= "mixinconfigs" in parse_manifest(archive.read(jar_manifest))
+        uses_jarjar = "meta-inf/jarjar/metadata.json" in resource_entries
+        if uses_mixins or uses_jarjar:
+            features = [label for present, label in (
+                (uses_mixins, "Mixin configuration or refmaps"), (uses_jarjar, "Forge Jar-in-Jar dependencies"),
+            ) if present]
+            raise BuildProblem(f"This mod needs custom build support for {' and '.join(features)}.")
         resources = work / "resources"
         resources.mkdir()
         paths = []
@@ -134,10 +150,6 @@ def stage(data: bytes, work: Path) -> tuple[list[Path], Path]:
                     raise BuildProblem("Select only the Forge module and its Forge resources.")
                 if name in {"meta-inf/manifest.mf", "meta-inf/accesstransformer.cfg", "meta-inf/coremods.json"}:
                     raise BuildProblem("Custom manifests, access transformers and coremods require a custom build.")
-                if name.endswith(".json") and any(
-                    token in Path(name).name.split(".") for token in ("mixin", "mixins", "refmap")
-                ):
-                    raise BuildProblem("Mixin configuration and refmaps require a custom build.")
                 if name.endswith((".class", ".jar")) or (name.startswith("meta-inf/") and name.endswith((".sf", ".rsa", ".dsa", ".ec"))):
                     raise BuildProblem("Remove bundled classes, JARs and signatures from the resources.")
             total += entry.file_size

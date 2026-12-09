@@ -12,11 +12,12 @@ from modbackport.db import Session, now
 from modbackport.jobs import event, retry, transition
 from modbackport.models import Job, Report, Upload
 from modbackport.modrinth import lookup
-from modcontracts.report import CompatibilityReport, InputEvidence, RecoveredSource
-from modcontracts.source_report import AdaptedSource, CandidateArtifact, SourceCompatibilityReport, SourceCompileResult
+from modcontracts.report import AdaptedSource, BuildReport, CandidateArtifact, CompatibilityReport, InputEvidence, RecoveredSource
+from modcontracts.source_report import SourceCompatibilityReport, SourceCompileResult
 from .archive import InvalidArchive
 from .reporting import build_report, build_source_report
 from .sandbox import adapt_source, build_candidate, compile_source, inspect, inspect_source, recover_source
+from .tested_candidates import find_tested_candidate
 
 log = logging.getLogger(__name__)
 app = Celery("modbackport", broker=REDIS_URL)
@@ -24,13 +25,14 @@ app.conf.update(
     task_serializer="json", accept_content=["json"], task_ignore_result=True,
     task_acks_late=True, task_reject_on_worker_lost=True, worker_prefetch_multiplier=1,
     task_time_limit=250, broker_connection_retry_on_startup=True,
-    broker_transport_options={"visibility_timeout": 720, "socket_connect_timeout": 3, "socket_timeout": 5},
+    broker_transport_options={"visibility_timeout": 1200, "socket_connect_timeout": 3, "socket_timeout": 5},
 )
 
 
 @dataclass(frozen=True)
 class Claim:
     upload_id: UUID
+    owner_id: UUID
     object_key: str
     input: InputEvidence
     project: str | None
@@ -57,6 +59,7 @@ def claim(job_id: UUID, attempt: int) -> Claim | None:
         event(db, job, "inspection_started", "Inspection worker claimed the job.")
         return Claim(
             upload_id=upload.id,
+            owner_id=job.owner_id,
             object_key=upload.object_key,
             input=InputEvidence(filename=upload.filename, size=upload.size, sha256=upload.sha256),
             project=job.project,
@@ -169,6 +172,91 @@ def recovery_blocker(report: CompatibilityReport, project_checked: bool) -> str 
     return None
 
 
+def apply_supported_changes(data: bytes, result: BuildReport, job_id: UUID) -> bytes | None:
+    try:
+        changes, proposed = adapt_source(data)
+        if proposed is None:
+            result.adaptation_detail = "The current rules found no supported changes."
+        elif len(proposed) > UPLOAD_LIMIT:
+            result.adaptation_detail = "The adapted ZIP exceeds this installation's upload limit."
+        else:
+            result.adapted_source = AdaptedSource(
+                size=len(proposed), sha256=sha256(proposed).hexdigest(), changes=changes.changes,
+            )
+            return proposed
+    except (InvalidArchive, OSError, ValueError, KeyError, RuntimeError) as error:
+        log.warning("source_adaptation_unavailable job_id=%s error_type=%s", job_id, type(error).__name__)
+        result.adaptation_detail = "The isolated source adaptation could not finish."
+    return None
+
+
+def try_build(data: bytes, result: BuildReport, job_id: UUID) -> bytes | None:
+    try:
+        state, detail, candidate = build_candidate(data)
+        result.verification.build = state
+        result.build_detail = detail
+        if candidate is not None:
+            result.candidate = CandidateArtifact(size=len(candidate), sha256=sha256(candidate).hexdigest())
+        return candidate
+    except (InvalidArchive, OSError, ValueError, KeyError, RuntimeError) as error:
+        log.warning("candidate_build_unavailable job_id=%s error_type=%s", job_id, type(error).__name__)
+        result.build_detail = "The isolated builder could not finish. Try again or contact the operator."
+        return None
+
+
+def backport_jar(data: bytes, claimed: Claim, identifier: UUID, attempt: int) -> None:
+    metadata = inspect(data)
+    if not update_job(identifier, attempt, claimed.upload_id):
+        return
+    file_hash = sha512(data).hexdigest() if claimed.hash_consent and not claimed.project else None
+    result = build_report(claimed.input, metadata, lookup(claimed.project, file_hash))
+    automatic = claimed.recovery_requested and claimed.build_requested and claimed.adaptation_requested
+    recovered = adapted = candidate = None
+    if claimed.recovery_requested:
+        result.recovery_detail = recovery_blocker(result, bool(claimed.project or file_hash))
+        if automatic and not SOURCE_BUILD_ENABLED:
+            result.build_detail = "Candidate builds are disabled on this installation."
+        elif automatic and result.recovery_detail is None:
+            saved = find_tested_candidate(claimed.owner_id, claimed.input.sha256)
+            if saved is not None:
+                candidate, result.game_test_recorded_at = saved
+                result.candidate = CandidateArtifact(size=len(candidate), sha256=sha256(candidate).hexdigest())
+                result.build_detail = "Reused the private backport you tested for this exact upload."
+                result.verification.build = result.verification.game_test = "passed"
+                update_job(identifier, attempt, claimed.upload_id, result=result, candidate=candidate)
+                return
+        if result.recovery_detail is None:
+            if not update_job(identifier, attempt, claimed.upload_id, recovering=True):
+                return
+            try:
+                recovered = recover_source(data)
+                result.recovered_source = RecoveredSource(size=len(recovered), sha256=sha256(recovered).hexdigest())
+                result.recovery_detail = "Source recovery finished."
+            except (InvalidArchive, OSError, ValueError, RuntimeError) as error:
+                log.warning("source_recovery_failed job_id=%s error_type=%s", identifier, type(error).__name__)
+                result.recovery_detail = (
+                    "Source recovery hit the time limit." if str(error) == "decompilation_timeout"
+                    else "Source recovery needs Java classes and a recognized mod manifest."
+                    if str(error) == "mod_manifest_or_classes_missing"
+                    else "The isolated recovery could not finish for this archive."
+                )
+    if automatic and SOURCE_BUILD_ENABLED:
+        if recovered is None:
+            result.build_detail = result.recovery_detail
+        elif metadata.loader != "forge":
+            result.build_detail = "This mod needs a Forge port. The automatic builder handles Forge Java archives."
+        else:
+            if not update_job(identifier, attempt, claimed.upload_id, adapting=True):
+                return
+            adapted = apply_supported_changes(recovered, result, identifier)
+            if adapted is not None:
+                result.adaptation_detail = "The build used the source with the changes shown below."
+            if not update_job(identifier, attempt, claimed.upload_id, building=True):
+                return
+            candidate = try_build(adapted or recovered, result, identifier)
+    update_job(identifier, attempt, claimed.upload_id, result=result, recovered=recovered, adapted=adapted, candidate=candidate)
+
+
 @app.task(name="modbackport.inspect")
 def run(job_id: str, attempt: int) -> None:
     identifier = UUID(job_id)
@@ -191,21 +279,9 @@ def run(job_id: str, attempt: int) -> None:
                 if result.adaptation_detail is None:
                     if not update_job(identifier, attempt, claimed.upload_id, adapting=True):
                         return
-                    try:
-                        changes, proposed = adapt_source(data)
-                        if proposed is None:
-                            result.adaptation_detail = "The current rules found no supported changes."
-                        elif len(proposed) > UPLOAD_LIMIT:
-                            result.adaptation_detail = "The adapted ZIP exceeds this installation's upload limit."
-                        else:
-                            adapted = proposed
-                            result.adapted_source = AdaptedSource(
-                                size=len(adapted), sha256=sha256(adapted).hexdigest(), changes=changes.changes,
-                            )
-                            result.adaptation_detail = "Review the changed source before requesting a candidate build."
-                    except (InvalidArchive, OSError, ValueError, KeyError, RuntimeError) as error:
-                        log.warning("source_adaptation_unavailable job_id=%s error_type=%s", identifier, type(error).__name__)
-                        result.adaptation_detail = "The isolated source adaptation could not finish."
+                    adapted = apply_supported_changes(data, result, identifier)
+                    if adapted is not None:
+                        result.adaptation_detail = "Review the changed source before requesting a candidate build."
             if claimed.compile_requested:
                 if not update_job(identifier, attempt, claimed.upload_id, compiling=True):
                     return
@@ -229,41 +305,10 @@ def run(job_id: str, attempt: int) -> None:
                 if result.build_detail is None:
                     if not update_job(identifier, attempt, claimed.upload_id, building=True):
                         return
-                    try:
-                        state, detail, candidate = build_candidate(data)
-                        result.verification.build = state
-                        result.build_detail = detail
-                        if candidate is not None:
-                            result.candidate = CandidateArtifact(size=len(candidate), sha256=sha256(candidate).hexdigest())
-                    except (InvalidArchive, OSError, ValueError, KeyError, RuntimeError) as error:
-                        log.warning("candidate_build_unavailable job_id=%s error_type=%s", identifier, type(error).__name__)
-                        result.build_detail = "The isolated builder could not finish. Try again or contact the operator."
+                    candidate = try_build(data, result, identifier)
             update_job(identifier, attempt, claimed.upload_id, result=result, candidate=candidate, adapted=adapted)
             return
-        metadata = inspect(data)
-        if not update_job(identifier, attempt, claimed.upload_id):
-            return
-        file_hash = sha512(data).hexdigest() if claimed.hash_consent and not claimed.project else None
-        result = build_report(claimed.input, metadata, lookup(claimed.project, file_hash))
-        recovered = None
-        if claimed.recovery_requested:
-            result.recovery_detail = recovery_blocker(result, bool(claimed.project or file_hash))
-            if result.recovery_detail is None:
-                if not update_job(identifier, attempt, claimed.upload_id, recovering=True):
-                    return
-                try:
-                    recovered = recover_source(data)
-                    result.recovered_source = RecoveredSource(size=len(recovered), sha256=sha256(recovered).hexdigest())
-                    result.recovery_detail = "Source is ready for review and API adaptation."
-                except (InvalidArchive, OSError, ValueError, RuntimeError) as error:
-                    log.warning("source_recovery_failed job_id=%s error_type=%s", identifier, type(error).__name__)
-                    result.recovery_detail = (
-                        "Source recovery hit the time limit." if str(error) == "decompilation_timeout"
-                        else "Source recovery needs Java classes and a recognized mod manifest."
-                        if str(error) == "mod_manifest_or_classes_missing"
-                        else "The isolated recovery could not finish for this archive."
-                    )
-        update_job(identifier, attempt, claimed.upload_id, result=result, recovered=recovered)
+        backport_jar(data, claimed, identifier, attempt)
     except InvalidArchive as error:
         update_job(identifier, attempt, claimed.upload_id, invalid=str(error))
     except Exception as error:

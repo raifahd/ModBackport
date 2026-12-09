@@ -262,3 +262,37 @@ Milestone one is in implementation and verification. The public release acceptan
 - The live API test loaded the newer-call fixture from one JAR upload, applied the supported rewrite and built a Java 16 candidate. The API rejected a different owner, a missing review confirmation, a stale original digest and an attempt to build the adapted inspection with the original ZIP digest. The original remained available after deleting the adapted inspection.
 - The builder recorded **passed** and game test stayed **not run**. The current rule set covers selected Minecraft resource ID calls. Automatic adaptation for the remaining APIs in Nemo’s Inventory Sorting is still open.
 - Desktop and mobile Chromium passed the one-upload adaptation and build flow. The 16 source-tool tests, 34 worker unit tests, API recovery regression, TypeScript and the production frontend build passed. The updated local dashboard returned HTTP 200 and its running API matched the checked-in contract.
+
+## 2026-12-09 · JAR-only dashboard entry point
+
+- **Start backport** requests private source recovery from one mod JAR. Modrinth identification is optional. The recovery and automatic adaptation actions use the owner's standing authorization, and the candidate build still asks the owner to review the exact source and check the publisher's releases and licence notices.
+- The local dashboard and API were rebuilt from the production Dockerfiles. Four desktop and mobile Chromium tests passed using trusted JAR fixtures with no Modrinth project and no source ZIP upload. Candidate builds passed. Minecraft gameplay was not tested.
+
+## 2026-12-09 · Preserve game resources from the uploaded JAR
+
+- Source recovery carries `assets/` and `data/` into the recovered ZIP, excluding nested ZIPs, JARs and classes. The builder packages these resources with the adapted Java. Files retain their original bytes and still need review for 1.17.1 format compatibility.
+- All 34 worker unit tests passed. The offline adaptation fixture kept its original translation and item-tag files in the rebuilt candidate. The private API test verified an asset in both the recovered ZIP and the downloaded candidate. Gameplay was not tested.
+
+## 2026-12-09 · Retarget Forge metadata from a single JAR
+
+- Source adaptation proposes line-by-line edits for literal numeric JavaFML, Minecraft and Forge requirements that specify a newer version. The reviewed copy targets JavaFML 37, Minecraft 1.17.1 and Forge 37.1.1. Compatible requirements, ambiguous ranges and third-party dependency requirements stay as written.
+- The offline fixture started as a Minecraft 1.20.1 / Forge 47 JAR. The build stopped on the original manifest and passed after the manifest and Java adaptation, with original resources retained. All 17 source-tool tests and 34 worker unit tests passed. Gameplay was not tested.
+- Desktop and mobile Chromium passed the JAR-only dashboard flow with all four edits visible before the candidate build. The updated local production build and generated API contract checks passed.
+
+## 2026-12-09 · Nemo’s Inventory Sorting JAR check
+
+- The local JAR matched the owner's dashboard fingerprint. Recovery succeeded and the adaptation rewrote the three target declarations. An isolated Java 16 compile check of 56 recovered files reached its 100-error cap. Missing target APIs include `GuiGraphics`, `Tooltip`, `RegisterKeyMappingsEvent` and `PathPackResources`.
+- Nemo declares three client Mixins and bundles MixinExtras through Forge Jar-in-Jar. Recovery now preserves its Mixin configuration, refmap, registration manifest and Jar-in-Jar metadata as private review evidence. The rebuilt candidate container reported both unsupported build requirements and returned no JAR. The live dashboard now flags manifest-declared Mixins in recovered reports.
+- All 36 worker unit tests and the production dashboard build passed.
+
+## Private Nemo backport candidate
+
+- Recovered the source from the owner's single JAR and ported the inventory UI to Forge 37.1.1 client events. The private build uses the recovered sorting logic and game assets. The dashboard's automatic adaptation rules do not carry out this custom port.
+- The first build loaded in Minecraft 1.17.1 and reached a disposable world. Opening the inventory exposed a Gson 2.8.0 error when reading Java records. The game session was stopped at the owner's request. The revised Java 16 JAR built successfully, and an offline probe verified that Gson 2.8.0 reads both component and locked-slot settings. Testing the revised JAR in Minecraft is reserved for the owner.
+
+## 2026-12-10 · One-click JAR backports
+
+- The owner confirmed the revised Nemo candidate worked in Minecraft. The live dashboard now offers it on the original Nemo report and on the owner's repeat upload of the same original JAR. The repeat job completed and its candidate SHA-256 matched the owner-tested artifact. This reuse is scoped to the account and active private reports.
+- **Start backport** now runs recovery, supported rewrites and the candidate build in a single job. The report includes the source outputs and build result. The build remains limited to supported Forge Java archives and uses the existing sandbox. A blocked job shows its reason. A checked existing target release takes priority over building.
+- The API regression passed for a single-JAR build, tested reuse, isolation across accounts and an existing target release. The manually reviewed source flow also passed.
+- Both one-click browser cases passed on desktop and mobile Chromium. The local production dashboard returned HTTP 200. No game was started during this change.

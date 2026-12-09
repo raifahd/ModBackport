@@ -97,9 +97,12 @@ class Finding(ReportModel):
     evidence: list[str]
 
 
+GameTestStatus = Literal["not_run", "passed", "failed"]
+
+
 class Verification(ReportModel):
     build: Literal["not_run", "failed", "passed"] = "not_run"
-    game_test: Literal["not_run"] = "not_run"
+    game_test: GameTestStatus = "not_run"
 
 
 class RecoveredSource(ReportModel):
@@ -107,7 +110,36 @@ class RecoveredSource(ReportModel):
     sha256: str
 
 
-class CompatibilityReport(ReportModel):
+class CandidateArtifact(ReportModel):
+    size: int
+    sha256: str
+
+
+class SourceChange(ReportModel):
+    file: str = Field(max_length=1024)
+    line: int = Field(ge=1)
+    method: Literal["parse", "withDefaultNamespace", "fromNamespaceAndPath", "targetJavaFml", "targetMinecraft", "targetForge"]
+
+
+class AdaptationResult(ReportModel):
+    changes: list[SourceChange] = Field(max_length=1000)
+
+
+class AdaptedSource(AdaptationResult):
+    size: int
+    sha256: str
+
+
+class BuildReport(ReportModel):
+    build_detail: str | None = None
+    candidate: CandidateArtifact | None = None
+    adaptation_detail: str | None = None
+    adapted_source: AdaptedSource | None = None
+    verification: Verification = Field(default_factory=Verification)
+    game_test_recorded_at: datetime | None = None
+
+
+class CompatibilityReport(BuildReport):
     schema_version: Literal[1] = 1
     target: Target = Field(default_factory=Target)
     input_evidence: InputEvidence
@@ -117,4 +149,3 @@ class CompatibilityReport(ReportModel):
     recovered_source: RecoveredSource | None = None
     findings: list[Finding]
     limitations: list[str]
-    verification: Verification = Field(default_factory=Verification)

@@ -25,7 +25,7 @@ def dispatch_pending(db: DatabaseSession) -> None:
         try:
             app.send_task(
                 "modbackport.inspect", args=[str(row.job_id), job.attempt + 1], retry=False,
-                time_limit=680 if job.recovery_requested else None,
+                time_limit=(900 if job.build_requested else 680) if job.recovery_requested else None,
             )
         except Exception as error:
             log.warning("dispatch_failed job_id=%s error_type=%s", row.job_id, type(error).__name__)

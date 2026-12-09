@@ -72,6 +72,16 @@ class CandidateSourceTest(unittest.TestCase):
             (ROOT + "src/main/resources/fabric.mod.json", "only the Forge module"),
             (ROOT + "src/main/resources/META-INF/accesstransformer.cfg", "custom build"),
             (ROOT + "src/main/resources/example.class", "bundled classes"),
+            (ROOT + "src/main/resources/example.mixins.json", "Mixin configuration"),
+            (ROOT + "src/main/resources/META-INF/jarjar/metadata.json", "Forge Jar-in-Jar dependencies"),
         ):
             with self.subTest(path=path), self.assertRaisesRegex(BuildProblem, message):
                 self.stage(source_zip(extra={path: b"ignored content"}))
+
+    def test_reports_mixin_manifest_and_jarjar_together(self):
+        extra = {
+            ROOT + "src/main/resources/META-INF/MANIFEST.MF": b"Manifest-Version: 1.0\r\nMixinConfigs: custom.json\r\n\r\n",
+            ROOT + "src/main/resources/META-INF/jarjar/metadata.json": b'{"jars": []}',
+        }
+        with self.assertRaisesRegex(BuildProblem, "Mixin configuration or refmaps and Forge Jar-in-Jar dependencies"):
+            self.stage(source_zip(extra=extra))

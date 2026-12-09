@@ -84,7 +84,7 @@ The standalone analyzer uses ASM to read type names, static members and instance
 
 ## Candidate builds
 
-The owner can request a build for the exact source ZIP they reviewed and attest that they checked official releases, have rights to build and download the candidate, and included required notices. The job ties this review to the owner, upload hash and intake time. If the owner supplies a Modrinth project, the worker checks it before building and stops if it finds a target version or cannot verify the lookup result. The dashboard asks the owner to check the publisher’s listings, which also covers projects without a Modrinth listing.
+The owner can request a build for the exact source ZIP they reviewed and confirm that they checked official releases and the required licence notices. The job ties this review to the owner, upload hash and intake time. If the owner supplies a Modrinth project, the worker checks it before building and stops if it finds a target version or cannot verify the lookup result. The dashboard asks the owner to check the publisher’s listings, which also covers projects without a Modrinth listing.
 
 The dedicated launcher accepts a build mode and sends ZIP bytes to a fresh candidate image. Trusted preparation exports the Java 16 compiler inputs, official-to-runtime mappings and remapper used by the Forge 37.1.1 fixture. The sandbox stages only the supported Java and resource paths and licence notices, validates the Forge manifest and target ranges, compiles, packages and remaps the JAR. The report keeps the Java compile check, candidate build and game-test status separate.
 
@@ -102,7 +102,7 @@ The signed-in dashboard can open a Modrinth `.mrpack` and read its index in the 
 
 ## Dashboard JAR source recovery
 
-With `SOURCE_RECOVERY_ENABLED=true`, the owner can request recovery when uploading a mod JAR. The request records the owner's authorization and release review for that upload. The worker first inspects the JAR and checks the target release result. Recovery runs on a separate launcher socket so a large JAR can be recovered while the inspection socket stays available.
+With `SOURCE_RECOVERY_ENABLED=true`, the owner can choose **Start backport** when uploading a mod JAR. The request records that the owner chose recovery for that upload. The worker inspects the JAR and checks for a target release if a Modrinth project is supplied or identified through an opted-in hash lookup. Recovery runs on a separate launcher socket so a large JAR can be recovered while the inspection socket stays available.
 
 The worker publishes the source review ZIP through the same attempt fence and private storage rules as candidate builds. `GET /v1/inspections/{id}/recovered-source` serves the ZIP after verifying ownership, expiry and the stored SHA-256. The report shows the recovered source or the reason recovery stopped. Build and game-test states are separate.
 
@@ -111,3 +111,7 @@ With source analysis enabled, `POST /v1/inspections/{id}/recovered-source/analys
 The owner can download the analyzed ZIP through `GET /v1/inspections/{id}/source`. After review, `POST /v1/inspections/{id}/source/build` checks the reviewed digest and queues a candidate job from those same verified bytes. The new build inspection has independent retention and uses the existing release check and isolated compiler. Manual edits can be submitted through the source ZIP upload.
 
 An owner can authorize the supported rewrites from a completed source report. `POST /v1/inspections/{id}/source/adapt` queues a private adaptation inspection tied to the original ZIP digest. The source parser runs the allowlisted rewrites in a disposable container. It returns the changed paths and lines and, when changes apply, a separate review ZIP. The report links to `GET /v1/inspections/{id}/source/adapted`. The candidate request from that report uses the adapted ZIP's digest and runs the existing source and build checks on the adapted bytes.
+
+**Start backport** submits `automatic_backport=true` when source recovery, analysis and builds are enabled. The JAR job checks the target release, recovers source, applies supported rewrites and tries the isolated build using the resulting bytes. It stores the available source ZIPs and candidate on the original inspection and records each outcome. The existing reviewed source workflow is also available from the recovered ZIP.
+
+After the owner marks a candidate as passed in Minecraft, a new automatic backport can reuse it for the same account and exact original SHA-256. The worker verifies the saved artifact size and SHA-256 and publishes a private copy under the new upload. Expired or deleted uploads are excluded. An operator can attach a privately assisted candidate already tested by the owner to its original inspection with `python -m processor.tested_candidates`. The command requires both digests, checks the Forge metadata and mod IDs, and reads the candidate JAR from standard input.
