@@ -296,3 +296,10 @@ Milestone one is in implementation and verification. The public release acceptan
 - **Start backport** now runs recovery, supported rewrites and the candidate build in a single job. The report includes the source outputs and build result. The build remains limited to supported Forge Java archives and uses the existing sandbox. A blocked job shows its reason. A checked existing target release takes priority over building.
 - The API regression passed for a single-JAR build, tested reuse, isolation across accounts and an existing target release. The manually reviewed source flow also passed.
 - Both one-click browser cases passed on desktop and mobile Chromium. The local production dashboard returned HTTP 200. No game was started during this change.
+
+## 2026-12-10 · Automatic Forge client API adaptations
+
+- The automatic source stage recognizes selected Minecraft text factories, valid literal resource ID factories and simple Forge keybinding handlers. It rewrites them to the Forge 1.17.1 APIs before the build and lists each rule and source line on the upload report.
+- JAR recovery now retains bundled resource-pack files and service registrations for interfaces supplied by the mod. The offline fixture uses a modern Forge keybinding listener and Minecraft text calls. Recovery and adaptation produced a Java 16 candidate from that fixture.
+- The original Nemo JAR exercises the keybinding and text rules and retains its optional resource pack and service registrations. Nemo's full client-screen port still relies on the private candidate the owner tested. No Minecraft session ran during this work.
+- All 18 source-tool tests and 36 worker unit tests passed. Desktop and mobile Chromium each uploaded the modern fixture once, displayed nine changes, and reached a downloadable candidate without another action to start the build.

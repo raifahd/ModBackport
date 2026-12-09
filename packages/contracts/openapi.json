@@ -2098,6 +2098,11 @@
               "parse",
               "withDefaultNamespace",
               "fromNamespaceAndPath",
+              "tryBuild",
+              "literal",
+              "translatable",
+              "empty",
+              "registerKeyMappings",
               "targetJavaFml",
               "targetMinecraft",
               "targetForge"

@@ -12,6 +12,7 @@ class RecoveryTests(unittest.TestCase):
     def test_stages_classes_metadata_and_game_resources(self):
         data = archive({
             "example/Mod.class": b"class bytes",
+            "example/Helper.class": b"class bytes",
             "META-INF/versions/17/example/Mod.class": b"alternate bytes",
             "META-INF/mods.toml": b"forge metadata",
             "META-INF/MANIFEST.MF": b"Manifest-Version: 1.0\r\n\r\n",
@@ -23,18 +24,23 @@ class RecoveryTests(unittest.TestCase):
             "data/example/library.ZIP": b"nested archive",
             "data/example/Hidden.class": b"bundled class",
             "build.gradle": b"uploaded build script",
+            "resourcepacks/dark_mode/pack.mcmeta": b"extra pack metadata",
+            "META-INF/services/example.Helper": b"example.Mod\n",
+            "META-INF/services/example.ExternalService": b"example.Mod\n",
         })
         with TemporaryDirectory() as directory:
             path = Path(directory) / "classes.jar"
             metadata = stage_input(data, path)
             with ZipFile(path) as classes:
-                self.assertEqual(classes.namelist(), ["example/Mod.class"])
+                self.assertEqual(classes.namelist(), ["example/Mod.class", "example/Helper.class"])
                 self.assertEqual(classes.read("example/Mod.class"), b"class bytes")
         self.assertEqual(metadata, {
             "src/main/resources/META-INF/mods.toml": b"forge metadata",
             "src/main/resources/pack.mcmeta": b"pack metadata",
             "src/main/resources/assets/example/dragon.png": b"texture",
             "src/main/resources/data/example/recipes/dragon.json": b'{}',
+            "src/main/resources/resourcepacks/dark_mode/pack.mcmeta": b"extra pack metadata",
+            "src/main/resources/META-INF/services/example.Helper": b"example.Mod\n",
             "LICENSE.txt": b"licence notice",
         })
 

@@ -140,7 +140,8 @@ test("build with automatic source changes from one JAR upload", async ({ page })
   const nextDownload = page.waitForEvent("download");
   await adapted.click();
   expect((await nextDownload).suggestedFilename()).toBe("modbackport-adapted-source.zip");
-  await expect(page.getByText("4 supported changes", { exact: true })).toBeVisible();
+  await expect(page.getByText("9 supported changes", { exact: true })).toBeVisible();
+  await expect(page.getByText(/Register key bindings during Forge client setup/)).toBeVisible();
   await expect(page.getByText(/Set the Minecraft requirement to 1\.17\.1/)).toBeVisible();
   await expect(page.getByRole("link", { name: "Download candidate JAR" })).toBeVisible({ timeout: 65_000 });
   await expect(page.locator("p").filter({ hasText: /^Game test not run$/ })).toBeVisible();

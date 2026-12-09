@@ -779,7 +779,7 @@ export interface components {
              * Method
              * @enum {string}
              */
-            method: "parse" | "withDefaultNamespace" | "fromNamespaceAndPath" | "targetJavaFml" | "targetMinecraft" | "targetForge";
+            method: "parse" | "withDefaultNamespace" | "fromNamespaceAndPath" | "tryBuild" | "literal" | "translatable" | "empty" | "registerKeyMappings" | "targetJavaFml" | "targetMinecraft" | "targetForge";
         };
         /** SourceCompatibilityReport */
         SourceCompatibilityReport: {

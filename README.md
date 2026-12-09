@@ -13,6 +13,8 @@ ModBackport helps Minecraft Java Edition mod authors evaluate a prospective back
 
 With source recovery, analysis and candidate builds enabled, **Start backport** takes one mod JAR through recovery, supported changes and a candidate build. The same report shows the changes, a download when the build succeeds, or the blocker when it cannot finish. Uploading the identical original JAR can reuse a private candidate you marked as passed in Minecraft while its report is still available. Other mods may still need code changes, dependencies or build support that the automatic workflow does not provide.
 
+Automatic changes include recognizable Forge version declarations, selected Minecraft resource ID and text calls, and straightforward Forge keybinding registration. The worker detects these patterns in the recovered code and uses the resulting source for the candidate build.
+
 ## Local development
 
 Use Docker Engine and Docker Compose v2.20 or later with access to the Docker socket and the package and image registries. From the repository root on Linux, run:

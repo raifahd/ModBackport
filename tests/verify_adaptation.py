@@ -34,16 +34,69 @@ public class ResourceLocation {
     public static ResourceLocation fromNamespaceAndPath(String namespace, String path) {
         throw new AssertionError("Compile-only fixture API");
     }
+    public static ResourceLocation tryBuild(String namespace, String path) {
+        throw new AssertionError("Compile-only fixture API");
+    }
+}
+""",
+        "net/minecraft/network/chat/Component.java": """
+package net.minecraft.network.chat;
+public interface Component {
+    static Component translatable(String key, Object... args) { throw new AssertionError(); }
+    static Component literal(String text) { throw new AssertionError(); }
+    static Component empty() { throw new AssertionError(); }
+}
+""",
+        "net/minecraft/client/KeyMapping.java": """
+package net.minecraft.client;
+public class KeyMapping {}
+""",
+        "net/minecraftforge/client/event/RegisterKeyMappingsEvent.java": """
+package net.minecraftforge.client.event;
+import net.minecraft.client.KeyMapping;
+public class RegisterKeyMappingsEvent {
+    public void register(KeyMapping mapping) { throw new AssertionError(); }
+}
+""",
+        "net/minecraftforge/eventbus/api/IEventBus.java": """
+package net.minecraftforge.eventbus.api;
+public interface IEventBus {
+    <T> void addListener(java.util.function.Consumer<T> listener);
+}
+""",
+        "net/minecraftforge/fml/javafmlmod/FMLJavaModLoadingContext.java": """
+package net.minecraftforge.fml.javafmlmod;
+import net.minecraftforge.eventbus.api.IEventBus;
+public class FMLJavaModLoadingContext {
+    public static FMLJavaModLoadingContext get() { throw new AssertionError(); }
+    public IEventBus getModEventBus() { throw new AssertionError(); }
 }
 """,
         "example/AdaptationProbe.java": """
 package example;
+import net.minecraft.client.KeyMapping;
+import net.minecraft.network.chat.Component;
 import net.minecraft.resources.ResourceLocation;
+import net.minecraftforge.client.event.RegisterKeyMappingsEvent;
 import net.minecraftforge.fml.common.Mod;
+import net.minecraftforge.fml.javafmlmod.FMLJavaModLoadingContext;
 @Mod("candidateprobe")
 public final class AdaptationProbe {
+    public AdaptationProbe() {
+        FMLJavaModLoadingContext.get().getModEventBus().addListener(this::registerKeys);
+    }
     public static ResourceLocation key() {
         return ResourceLocation.fromNamespaceAndPath("candidateprobe", "item");
+    }
+    public static ResourceLocation icon() {
+        return ResourceLocation.tryBuild("candidateprobe", "textures/gui/icon.png");
+    }
+    public static Component label() {
+        return Component.translatable("item.candidateprobe.item", Component.literal("label"), Component.empty());
+    }
+    private KeyMapping keyMapping;
+    public void registerKeys(RegisterKeyMappingsEvent event) {
+        if (keyMapping != null) event.register(keyMapping);
     }
 }
 """,
@@ -83,7 +136,9 @@ def verify(analyzer: Path, fixture_output: Path | None = None) -> None:
         )
         changes = json.loads(result.stdout)["changes"]
         assert [(change["file"], change["method"]) for change in changes] == [
-            ("src/main/java/example/AdaptationProbe.java", "fromNamespaceAndPath"),
+            *(("src/main/java/example/AdaptationProbe.java", rule) for rule in (
+                "registerKeyMappings", "empty", "literal", "translatable", "tryBuild", "fromNamespaceAndPath",
+            )),
             (f"src/main/resources/{MANIFEST_PATH}", "targetJavaFml"),
             (f"src/main/resources/{MANIFEST_PATH}", "targetMinecraft"),
             (f"src/main/resources/{MANIFEST_PATH}", "targetForge"),
@@ -100,6 +155,7 @@ def verify(analyzer: Path, fixture_output: Path | None = None) -> None:
             contents = jar.read("example/AdaptationProbe.class")
             assert contents[:8] == bytes.fromhex("cafebabe0000003c")
             assert b"<init>" in contents and b"fromNamespaceAndPath" not in contents
+            assert b"FMLClientSetupEvent" in contents and b"registerKeyBinding" in contents and b"TranslatableComponent" in contents
         if fixture_output is not None:
             with fixture_output.open("xb") as destination:
                 destination.write(original.read_bytes())

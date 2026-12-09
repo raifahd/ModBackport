@@ -81,6 +81,51 @@ class Uncertain {
         self.assertEqual(self.run_tool("adapt", "--authorized", source, output, check=False).returncode, 1)
         self.assertFalse(output.exists())
 
+    def test_adapt_game_text_resource_ids_and_forge_key_registration(self):
+        source, output = self.root / "source.zip", self.root / "adapted.zip"
+        path = "src/main/java/Example.java"
+        supported = '''import net.minecraft.network.chat.Component;
+import net.minecraft.resources.ResourceLocation;
+import net.minecraftforge.client.event.RegisterKeyMappingsEvent;
+class Example {
+    ResourceLocation icon = ResourceLocation.tryBuild(
+        "example", /* keep */ "textures/button.png"
+    );
+    ResourceLocation invalid = ResourceLocation.tryBuild("Invalid", "button");
+    Component label = Component.translatable("example.label", Component.literal("label"), Component.empty());
+    void register(RegisterKeyMappingsEvent event) {
+        if (enabled()) event.register(binding());
+    }
+}
+'''
+        unsupported = '''import net.minecraftforge.client.event.RegisterKeyMappingsEvent;
+class NeedsReview {
+    void configure(RegisterKeyMappingsEvent event) {
+        consume(event);
+        event.register(binding());
+    }
+}
+'''
+        with ZipFile(source, "w") as archive:
+            archive.writestr(path, supported)
+            archive.writestr("src/main/java/NeedsReview.java", unsupported)
+        changes = json.loads(self.run_tool("adapt", "--authorized", source, output).stdout)["changes"]
+        self.assertEqual({(change["file"], change["method"]) for change in changes}, {
+            (path, method) for method in ("tryBuild", "translatable", "literal", "empty", "registerKeyMappings")
+        })
+        with ZipFile(output) as archive:
+            port = archive.read(path).decode()
+            self.assertIn('new ResourceLocation(\n        "example", /* keep */ "textures/button.png"', port)
+            self.assertIn('ResourceLocation.tryBuild("Invalid", "button")', port)
+            self.assertIn('new net.minecraft.network.chat.TranslatableComponent("example.label", '
+                          'new net.minecraft.network.chat.TextComponent("label"), new net.minecraft.network.chat.TextComponent(""))', port)
+            self.assertIn("FMLClientSetupEvent event) { event.enqueueWork(() -> {", port)
+            self.assertIn("ClientRegistry.registerKeyBinding(binding())", port)
+            self.assertNotIn("RegisterKeyMappingsEvent", port)
+            self.assertEqual(archive.read("src/main/java/NeedsReview.java").decode(), unsupported)
+        untouched = self.root / "unchanged.zip"
+        self.assertEqual(json.loads(self.run_tool("adapt", "--authorized", output, untouched).stdout), {"changes": []})
+
     def test_adapt_only_simple_newer_forge_target_requirements(self):
         source, output = self.root / "source.zip", self.root / "adapted.zip"
         path = "demo/src/main/resources/META-INF/mods.toml"

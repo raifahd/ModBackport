@@ -21,6 +21,8 @@ MOD_MANIFESTS = {
 }
 REVIEW_METADATA = MOD_MANIFESTS | {"pack.mcmeta", "META-INF/jarjar/metadata.json"}
 NOTICE_NAME = re.compile(r"(licen[cs]e|copying|copyright|notice)([-_][\w.-]+|\.(txt|md|rst))?", re.IGNORECASE)
+SERVICE_PREFIX = "META-INF/services/"
+SERVICE_NAME = re.compile(r"(?:[A-Za-z_$][A-Za-z0-9_$]*\.)+[A-Za-z_$][A-Za-z0-9_$]*")
 RECOVERY_CAP = 16 * 1024 * 1024
 
 
@@ -29,6 +31,7 @@ def stage_input(data: bytes, classes: Path) -> dict[str, bytes]:
     resources = {}
     count = 0
     with ZipFile(BytesIO(data)) as jar, ZipFile(classes, "w", ZIP_DEFLATED) as bytecode:
+        names = set(jar.namelist())
         for entry in checked_entries(jar):
             name = entry.filename
             if entry.is_dir():
@@ -39,8 +42,15 @@ def stage_input(data: bytes, classes: Path) -> dict[str, bytes]:
                 metadata = jar.read(entry)
                 if "mixinconfigs" in manifest(metadata):
                     resources[f"src/main/resources/{name}"] = metadata
-            elif name.startswith(("assets/", "data/")):
+            elif name.startswith(("assets/", "data/", "resourcepacks/")):
                 if not name.lower().endswith((".class", ".jar", ".zip")):
+                    resources[f"src/main/resources/{name}"] = jar.read(entry)
+            elif name.startswith(SERVICE_PREFIX):
+                service = name.removeprefix(SERVICE_PREFIX)
+                # Keep registrations for interfaces supplied by the mod. Leave loader hooks and external services to review.
+                if SERVICE_NAME.fullmatch(service) and service.replace(".", "/") + ".class" in names:
+                    if entry.file_size > MAX_METADATA:
+                        raise InvalidArchive("metadata_size_limit")
                     resources[f"src/main/resources/{name}"] = jar.read(entry)
             elif name.endswith(".class") and not name.startswith("META-INF/"):
                 bytecode.writestr(name, jar.read(entry))

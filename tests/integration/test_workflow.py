@@ -336,7 +336,7 @@ versionRange = "[2,)"
         original = start(owner)
         report = owner.get(f"{original}/report").json()
         self.assertEqual(report["verification"], {"build": "passed", "game_test": "not_run"}, report.get("build_detail"))
-        self.assertEqual(len(report["adapted_source"]["changes"]), 4)
+        self.assertEqual(len(report["adapted_source"]["changes"]), 9)
         self.assertEqual(owner.get(f"{original}/source/adapted").status_code, 200)
         self.assertEqual(outsider.get(f"{original}/source/adapted").status_code, 404)
         candidate = owner.get(f"{original}/candidate")
@@ -391,7 +391,8 @@ versionRange = "[2,)"
         adapted = result["adapted_source"]
         self.assertIsNotNone(adapted, result.get("adaptation_detail"))
         self.assertEqual([change["method"] for change in adapted["changes"]],
-                         ["fromNamespaceAndPath", "targetJavaFml", "targetMinecraft", "targetForge"])
+                         ["registerKeyMappings", "empty", "literal", "translatable", "tryBuild", "fromNamespaceAndPath",
+                          "targetJavaFml", "targetMinecraft", "targetForge"])
         artifact = f"inspections/{changed_id}/source/adapted"
         self.assertEqual(outsider.get(artifact).status_code, 404)
         downloaded = owner.get(artifact)

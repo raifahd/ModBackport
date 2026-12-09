@@ -118,7 +118,10 @@ class CandidateArtifact(ReportModel):
 class SourceChange(ReportModel):
     file: str = Field(max_length=1024)
     line: int = Field(ge=1)
-    method: Literal["parse", "withDefaultNamespace", "fromNamespaceAndPath", "targetJavaFml", "targetMinecraft", "targetForge"]
+    method: Literal[
+        "parse", "withDefaultNamespace", "fromNamespaceAndPath", "tryBuild", "literal", "translatable", "empty", "registerKeyMappings",
+        "targetJavaFml", "targetMinecraft", "targetForge",
+    ]
 
 
 class AdaptationResult(ReportModel):
