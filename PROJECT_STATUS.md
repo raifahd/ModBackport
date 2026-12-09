@@ -68,3 +68,19 @@ Milestone one is in implementation and verification. The public release acceptan
 - The user observed the first GitHub run reach browser setup and stop showing progress after the Chromium download reached 100%.
 - Updated `.github/workflows/verify.yml` to run desktop and mobile tests in the prebuilt Playwright 1.56.1 image, which includes the browser and its system libraries. Dependency installation, image pull, and the browser test now have separate five-minute limits. A newer push cancels an older run of the same workflow on the branch.
 - Workflow YAML parsing, shell syntax checks, the Playwright package/image version comparison, and `git diff --check` passed. The replacement workflow has not run on GitHub yet.
+
+## 2026-12-09 · Hosted website verification passed
+
+- The user confirmed a green GitHub Actions run after the browser setup fix. The local branch tracks `origin/main` at `207a689`, the prebuilt Playwright image change. A green run of the inspection job covers the Compose setup, private upload and report checks, generated API types, and desktop and mobile browser tests.
+- The separately triggered Forge fixture build and collecting the generated dependency locks remain pending confirmation.
+
+## 2026-12-09 · Hosted Forge fixture build passed
+
+- The user reported success after running the optional Forge smoke workflow. This verifies the trusted fixture build with the pinned Java 16 and Forge 1.17.1 toolchain, as reported by the user. No uploaded mod was part of that check.
+- A `gh run list` attempt still could not connect to GitHub from this session. The dependency lists and generated API contracts from the successful run have not yet been collected into the repository.
+
+## 2026-12-09 · Dependency locks and API contracts imported
+
+- Imported the four files from the user's successful GitHub run. The npm lock matches the web manifest and records 143 package entries. The Python lock includes 49 pinned packages and agrees with all direct requirements. The committed OpenAPI snapshot and generated website types come from that run.
+- Updated the web image to use `npm ci` and the Python image to use the resolved constraints. GitHub checks now detect differences in regenerated contracts and installed Python versions. The original ZIP remains local and is excluded from Git and Docker builds.
+- All 17 local unit tests, the npm offline install dry run, compile checks, Compose configuration validation, workflow shell checks, and `git diff --check` passed. Docker image rebuild was blocked by local Docker socket permissions. The lock-backed build still needs a GitHub run after these changes are pushed.

@@ -7,3 +7,5 @@ node_modules/
 *.tsbuildinfo
 test-results/
 playwright-report/
+
+/modbackport-contracts-and-dependencies.zip

@@ -1,8 +1,8 @@
 FROM node:24.16.0-bookworm-slim AS build
 WORKDIR /web
 ENV NEXT_TELEMETRY_DISABLED=1
-COPY apps/web/package*.json ./
-RUN if [ -f package-lock.json ]; then npm ci; else npm install; fi
+COPY apps/web/package.json apps/web/package-lock.json ./
+RUN npm ci
 COPY apps/web/ ./
 RUN npm run build
 

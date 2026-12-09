@@ -60,20 +60,17 @@ jobs:
       - name: Install website test dependencies
         timeout-minutes: 5
         working-directory: apps/web
-        run: |
-          if test -f package-lock.json; then
-            npm ci
-          else
-            npm install
-          fi
+        run: npm ci
       - name: Check website types and verify regenerated API types
         run: |
           npm --prefix apps/web run typecheck
           docker compose exec -T api python /app/contracts/export_openapi.py > packages/contracts/openapi.json
           npm --prefix apps/web run contracts
           npm --prefix apps/web run typecheck
+          git diff --exit-code -- packages/contracts/openapi.json apps/web/lib/generated.ts
           mkdir -p "${RUNNER_TEMP}/modbackport-dependencies"
           docker compose exec -T api python -m pip freeze --local > "${RUNNER_TEMP}/modbackport-dependencies/python-resolved.txt"
+          diff -u services/api/requirements.lock "${RUNNER_TEMP}/modbackport-dependencies/python-resolved.txt"
           cp apps/web/package-lock.json "${RUNNER_TEMP}/modbackport-dependencies/package-lock.json"
       - name: Pull the prebuilt browser test image
         timeout-minutes: 5
