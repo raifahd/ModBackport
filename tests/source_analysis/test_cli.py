@@ -29,7 +29,14 @@ class SourceAnalysisTests(unittest.TestCase):
 
     def build_index(self):
         sources = {
-            "net/minecraft/world/level/Level.java": "package net.minecraft.world.level; public class Level {}",
+            "net/minecraft/world/level/Level.java": (
+                "package net.minecraft.world.level; public class Level extends ParentLevel {"
+                " public int visible; public int getBlock(int offset) { return offset; } }"
+            ),
+            "net/minecraft/world/level/ParentLevel.java": (
+                "package net.minecraft.world.level; public class ParentLevel {"
+                " public int inherited; public int getParentBlock(int... offsets) { return 0; } }"
+            ),
             "net/minecraftforge/common/MinecraftForge.java": (
                 "package net.minecraftforge.common; public class MinecraftForge extends ForgeParent {"
                 " public static class Nested {} public static int EVENT_BUS; public static void hook(int count) {} }"
@@ -128,7 +135,8 @@ class Members {
         int removed = MinecraftForge.REMOVED_FIELD;
         Object nested = MinecraftForge.Nested.class;
         Partial.someMember();
-        value.anInstanceCall();
+        var inferred = value;
+        inferred.anInstanceCall();
     }
 }
 """)
@@ -166,3 +174,46 @@ class Unshadowed {
         )
         old_report = json.loads(self.run_tool("scan", self.index, self.input).stdout)
         self.assertEqual(old_report["findingCount"], 0)
+
+    def test_checks_instances_with_an_explicit_type_and_preserves_inherited_members(self):
+        self.build_index()
+        (self.input / "Instances.java").write_text("""import net.minecraft.world.level.Level;
+import net.minecraftforge.common.Partial;
+class Instances {
+    void scan(Level level, Partial unknownParent, Level... levels) {
+        level.getBlock(1);
+        level.getBlock();
+        level.getParentBlock(1, 2);
+        level.toString();
+        level.wait(1, 0);
+        level.removedCall();
+        int fields = level.visible + level.inherited + level.removedField;
+        new net.minecraft.world.level.Level().removedConstructionCall();
+        ((Level) getOther()).removedCastCall();
+        unknownParent.someMember();
+        levels.clone();
+        Runnable lambda = () -> level.unknownInsideLambda();
+        Level local = level;
+        local.unknownLocal();
+    }
+    Object getOther() { return null; }
+}
+""")
+        report = json.loads(self.run_tool("scan", self.index, self.input).stdout)
+        self.assertEqual([(f["line"], f["code"], f["symbol"].split(".")[-1]) for f in report["findings"]], [
+            (6, "target_instance_method_missing", "getBlock"),
+            (10, "target_instance_method_missing", "removedCall"),
+            (11, "target_instance_field_missing", "removedField"),
+            (12, "target_instance_method_missing", "removedConstructionCall"),
+            (13, "target_instance_method_missing", "removedCastCall"),
+        ])
+        catalog = json.loads(self.index.read_text())
+        catalog["version"] = 2
+        del catalog["types"]["java.lang.Object"]
+        for type_members in catalog["types"].values():
+            del type_members["instanceFields"]
+            del type_members["instanceMethods"]
+        self.index.write_text(json.dumps(catalog))
+        report = json.loads(self.run_tool("scan", self.index, self.input).stdout)
+        self.assertEqual(report["findingCount"], 0)
+        self.assertTrue(any("does not support instance" in line for line in report["limitations"]))

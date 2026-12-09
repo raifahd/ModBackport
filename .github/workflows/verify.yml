@@ -183,7 +183,7 @@ jobs:
               java -jar /source-analysis.jar scan /tmp/types.txt /smoke/src/main/java
               mkdir /tmp/member-probe
               printf "%s\n" "import net.minecraftforge.common.MinecraftForge;" \
-                "class Probe { void check() { Object bus = MinecraftForge.EVENT_BUS; MinecraftForge.modbackportMissingProbe(); } }" \
+                "class Probe { void check(MinecraftForge forge) { Object bus = MinecraftForge.EVENT_BUS; MinecraftForge.modbackportMissingProbe(); forge.toString(); forge.modbackportMissingInstanceProbe(); } }" \
                 > /tmp/member-probe/Probe.java
               java -jar /source-analysis.jar scan /tmp/types.txt /tmp/member-probe
             ' > "$RUNNER_TEMP/source-analysis.json"
@@ -199,5 +199,6 @@ jobs:
           assert fixture["parsedFiles"] == 1 and fixture["findingCount"] == 0, fixture
           assert [(item["code"], item["symbol"]) for item in probe["findings"]] == [
               ("target_static_method_missing", "net.minecraftforge.common.MinecraftForge.modbackportMissingProbe"),
+              ("target_instance_method_missing", "net.minecraftforge.common.MinecraftForge.modbackportMissingInstanceProbe"),
           ], probe
           PYTHON

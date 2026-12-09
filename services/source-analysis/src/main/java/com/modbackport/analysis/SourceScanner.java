@@ -89,9 +89,12 @@ final class SourceScanner {
         }
         return new Report(1, "1.17.1", "37.1.1", "official", sources.size() - unparsed, unparsed, findingCount, findings, List.of(
             target.hasMemberData()
-                ? "Checks explicit imports, qualified types, and selected static calls and fields against the supplied target index."
-                : "This index only supports type checks. Rebuild it to check static methods and fields.",
-            "Static call checks compare name and argument count. Instance members, argument types, access rules, wildcard imports and third-party APIs need separate analysis.",
+                ? "Checks explicit imports, qualified types and selected member references against the supplied target index."
+                : "This index only supports type checks. Rebuild it to check methods and fields.",
+            target.hasInstanceData()
+                ? "Instance references are checked on explicitly typed parameters, casts and direct constructions."
+                : "This index does not support instance references. Rebuild it to check them.",
+            "Calls are checked by name and argument count. Local variable types, argument types, access rules, wildcard imports and third-party APIs need separate analysis.",
             "Reports missing names under official mappings. Source using other mappings needs remapping first.",
             "Compilation and gameplay were not tested."
         ));
@@ -122,7 +125,7 @@ final class SourceScanner {
         for (var annotation : source.findAll(AnnotationExpr.class)) {
             check(file, annotation.getName(), annotation.getNameAsString(), target, findings);
         }
-        StaticReferences.collect(file, source, target, findings);
+        MemberReferences.collect(file, source, target, findings);
         return findings.stream().sorted(Comparator.comparingInt(Finding::line)
             .thenComparingInt(Finding::column).thenComparing(Finding::symbol)).toList();
     }

@@ -120,3 +120,10 @@ Milestone one is in implementation and verification. The public release acceptan
 - Existing type-only indexes still work. Rebuild the index to enable member checks. The optional Forge job now verifies that `MinecraftForge.EVENT_BUS` is recognized and an intentionally absent static method is reported.
 - Compiled locally with `javac --release 16`. All four source-analysis tests and 17 inspection tests passed, as did workflow syntax, Compose configuration and `git diff --check`. The updated real Forge test is pending a hosted run.
 - Source uploads through the dashboard, instance calls, argument type matching, patch generation, and builds of uploaded mods remain pending.
+
+## 2026-12-09 · Instance method and field checks added
+
+- The user confirmed both hosted jobs passed for the static-member changes, including the real Forge 1.17.1 probe.
+- The analyzer now also checks calls and fields accessed through explicitly typed parameters, casts, and direct constructions. It considers inherited entries, variable-length arguments and methods inherited from Java's `Object`. It skips unresolved parent types and receivers that require more type inference.
+- The Java 16 fixture generates the new index format using its own `Object` class. Older indexes can still be read at their original coverage level. Added a real Forge probe containing an inherited instance method and an intentionally absent instance method.
+- The analyzer compiled locally with `javac --release 16`. All five source-analysis tests and 17 inspection tests passed. Workflow syntax and `git diff --check` passed. The updated hosted Forge probe remains to be run. Private source uploads and patch generation remain pending.

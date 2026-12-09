@@ -34,20 +34,28 @@ final class TargetIndex {
         "net.minecraftforge.fml.common.Mod"
     );
 
-    private record StaticMethod(String name, int arity, boolean variadic) {
+    private record IndexedMethod(String name, int arity, boolean variadic) {
         boolean accepts(int arguments) {
             return variadic ? arguments >= arity - 1 : arguments == arity;
         }
     }
 
-    private record TypeMembers(List<String> parents, Set<String> staticFields, List<StaticMethod> staticMethods) {}
+    private record TypeMembers(
+        List<String> parents,
+        Set<String> staticFields,
+        List<IndexedMethod> staticMethods,
+        Set<String> instanceFields,
+        List<IndexedMethod> instanceMethods
+    ) {}
 
     private record Catalog(int version, String target, Map<String, TypeMembers> types) {}
 
     private final Set<String> names = new HashSet<>();
     private final Map<String, TypeMembers> members = new HashMap<>();
+    private final boolean instanceData;
 
-    private TargetIndex(Set<String> names) throws IOException {
+    private TargetIndex(Set<String> names, boolean instanceData) throws IOException {
+        this.instanceData = instanceData;
         if (!names.containsAll(REQUIRED_TYPES)) {
             throw new IOException("The target index is missing the expected Minecraft and Forge API classes.");
         }
@@ -69,10 +77,28 @@ final class TargetIndex {
         return !members.isEmpty();
     }
 
+    boolean hasInstanceData() {
+        return instanceData;
+    }
+
+    boolean missingInstanceMethod(String owner, String name, int arity) {
+        return hasInstanceData() && isMissing(owner, (typeName, type) ->
+            methodExists(type.instanceMethods, name, arity) || methodExists(type.staticMethods, name, arity)
+        );
+    }
+
+    boolean missingInstanceField(String owner, String name) {
+        return hasInstanceData() && isMissing(owner, (typeName, type) ->
+            type.instanceFields.contains(name) || type.staticFields.contains(name)
+        );
+    }
+
+    private static boolean methodExists(List<IndexedMethod> methods, String name, int arity) {
+        return methods.stream().anyMatch(method -> method.name.equals(name) && method.accepts(arity));
+    }
+
     boolean missingStaticMethod(String owner, String name, int arity) {
-        return isMissing(owner, (typeName, type) -> type.staticMethods.stream().anyMatch(
-            method -> method.name.equals(name) && method.accepts(arity)
-        ));
+        return isMissing(owner, (typeName, type) -> methodExists(type.staticMethods, name, arity));
     }
 
     boolean missingStaticFieldOrType(String owner, String name) {
@@ -90,7 +116,7 @@ final class TargetIndex {
         pending.add(owner);
         while (!pending.isEmpty()) {
             String name = pending.removeFirst();
-            if (!seen.add(name) || name.equals("java.lang.Object")) {
+            if (!seen.add(name) || (name.equals("java.lang.Object") && !hasInstanceData())) {
                 continue;
             }
             var type = members.get(name);
@@ -137,22 +163,33 @@ final class TargetIndex {
         if (!mappedForgeFound) {
             throw new IOException("Expected the mapped Forge 1.17.1-37.1.1 development archive on the classpath.");
         }
-        new TargetIndex(types.keySet());
-        Files.writeString(output, new Gson().toJson(new Catalog(2, TARGET, types)) + "\n");
+        new TargetIndex(types.keySet(), true);
+        try (var objectClass = Object.class.getResourceAsStream("Object.class")) {
+            if (objectClass == null) {
+                throw new IOException("Could not read the Java Object class from the toolchain.");
+            }
+            types.put("java.lang.Object", readMembers(new ClassReader(objectClass)));
+        }
+        Files.writeString(output, new Gson().toJson(new Catalog(3, TARGET, types)) + "\n");
     }
 
     static TargetIndex read(Path file) throws IOException {
         String contents = Files.readString(file);
         if (contents.lines().findFirst().orElse("").equals(LEGACY_FORMAT)) {
-            return new TargetIndex(new HashSet<>(contents.lines().skip(1).toList()));
+            return new TargetIndex(new HashSet<>(contents.lines().skip(1).toList()), false);
         }
         try {
             var catalog = new Gson().fromJson(contents, Catalog.class);
-            if (catalog != null && catalog.version == 2 && TARGET.equals(catalog.target) && catalog.types != null) {
-                var index = new TargetIndex(catalog.types.keySet());
+            if (catalog != null && (catalog.version == 2 || catalog.version == 3)
+                    && TARGET.equals(catalog.target) && catalog.types != null) {
+                if (catalog.version == 3 && !catalog.types.containsKey("java.lang.Object")) {
+                    throw new IOException("The target API index is missing the Java Object class.");
+                }
+                var index = new TargetIndex(catalog.types.keySet(), catalog.version == 3);
                 for (var entry : catalog.types.entrySet()) {
                     var type = entry.getValue();
-                    if (type == null || type.parents == null || type.staticFields == null || type.staticMethods == null) {
+                    if (type == null || type.parents == null || type.staticFields == null || type.staticMethods == null
+                            || (catalog.version == 3 && (type.instanceFields == null || type.instanceMethods == null))) {
                         throw new IOException("The target API index has an incomplete class entry.");
                     }
                     index.members.put(entry.getKey(), type);
@@ -172,26 +209,28 @@ final class TargetIndex {
             parents.add(qualified(reader.getSuperName()));
         }
         Arrays.stream(reader.getInterfaces()).map(TargetIndex::qualified).forEach(parents::add);
-        var fields = new TreeSet<String>();
-        var methods = new ArrayList<StaticMethod>();
+        var staticFields = new TreeSet<String>();
+        var instanceFields = new TreeSet<String>();
+        var staticMethods = new ArrayList<IndexedMethod>();
+        var instanceMethods = new ArrayList<IndexedMethod>();
         reader.accept(new ClassVisitor(Opcodes.ASM9) {
             @Override
             public FieldVisitor visitField(int access, String name, String descriptor, String signature, Object value) {
-                if ((access & Opcodes.ACC_STATIC) != 0) {
-                    fields.add(name);
-                }
+                var fields = (access & Opcodes.ACC_STATIC) != 0 ? staticFields : instanceFields;
+                fields.add(name);
                 return null;
             }
 
             @Override
             public MethodVisitor visitMethod(int access, String name, String descriptor, String signature, String[] exceptions) {
-                if ((access & Opcodes.ACC_STATIC) != 0 && !name.equals("<clinit>")) {
-                    methods.add(new StaticMethod(name, Type.getArgumentCount(descriptor), (access & Opcodes.ACC_VARARGS) != 0));
+                if (!name.startsWith("<")) {
+                    var methods = (access & Opcodes.ACC_STATIC) != 0 ? staticMethods : instanceMethods;
+                    methods.add(new IndexedMethod(name, Type.getArgumentCount(descriptor), (access & Opcodes.ACC_VARARGS) != 0));
                 }
                 return null;
             }
         }, ClassReader.SKIP_CODE | ClassReader.SKIP_DEBUG | ClassReader.SKIP_FRAMES);
-        return new TypeMembers(parents, fields, methods);
+        return new TypeMembers(parents, staticFields, staticMethods, instanceFields, instanceMethods);
     }
 
     private static String qualified(String name) {
