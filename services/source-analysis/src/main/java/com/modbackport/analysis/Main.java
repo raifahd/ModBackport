@@ -8,7 +8,7 @@ public final class Main {
     public static void main(String[] args) {
         if (args.length != 3 || (!args[0].equals("index") && !args[0].equals("scan"))) {
             System.err.println("Usage: source-analysis index <classpath-file> <type-index>");
-            System.err.println("       source-analysis scan <type-index> <source-directory>");
+            System.err.println("       source-analysis scan <type-index> <source-directory-or-zip>");
             System.exit(2);
         }
         try {

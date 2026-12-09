@@ -1,6 +1,6 @@
 package com.modbackport.analysis;
 
-import static java.nio.file.LinkOption.NOFOLLOW_LINKS;
+import static java.nio.charset.StandardCharsets.UTF_8;
 
 import com.github.javaparser.JavaParser;
 import com.github.javaparser.ParserConfiguration;
@@ -8,8 +8,8 @@ import com.github.javaparser.ast.CompilationUnit;
 import com.github.javaparser.ast.Node;
 import com.github.javaparser.ast.expr.AnnotationExpr;
 import com.github.javaparser.ast.type.ClassOrInterfaceType;
+import java.io.ByteArrayInputStream;
 import java.io.IOException;
-import java.nio.file.Files;
 import java.nio.file.Path;
 import java.util.ArrayList;
 import java.util.Comparator;
@@ -18,9 +18,6 @@ import java.util.List;
 import java.util.Set;
 
 final class SourceScanner {
-    private static final int MAX_FILES = 3000;
-    private static final int MAX_FILE_BYTES = 1024 * 1024;
-    private static final long MAX_TOTAL_BYTES = 32L * MAX_FILE_BYTES;
     private static final int MAX_FINDINGS = 1000;
 
     record Finding(String file, int line, int column, String code, String symbol) {}
@@ -41,40 +38,25 @@ final class SourceScanner {
         .setLanguageLevel(ParserConfiguration.LanguageLevel.JAVA_21)
         .setAttributeComments(false));
 
-    Report scan(Path root, TargetIndex target) throws IOException {
-        if (!Files.isDirectory(root, NOFOLLOW_LINKS)) {
-            throw new IOException("Expected a local source directory.");
+    Report scan(Path input, TargetIndex target) throws IOException {
+        try (var sources = SourceFiles.open(input)) {
+            return scan(sources.files(), target);
         }
-        List<Path> sources;
-        try (var paths = Files.walk(root)) {
-            sources = paths.filter(path -> Files.isRegularFile(path, NOFOLLOW_LINKS))
-                .filter(path -> path.toString().endsWith(".java"))
-                .limit(MAX_FILES + 1)
-                .sorted()
-                .toList();
-        }
-        if (sources.isEmpty() || sources.size() > MAX_FILES) {
-            throw new IOException("Supply a source directory with between 1 and " + MAX_FILES + " Java files.");
-        }
+    }
 
+    private Report scan(List<SourceFiles.JavaFile> sources, TargetIndex target) throws IOException {
         var findings = new ArrayList<Finding>();
         int unparsed = 0;
         int findingCount = 0;
-        long bytes = 0;
-        for (Path source : sources) {
-            String filename = root.relativize(source).toString().replace(source.getFileSystem().getSeparator(), "/");
-            long size = Files.size(source);
-            bytes += size;
-            if (bytes > MAX_TOTAL_BYTES) {
-                throw new IOException("The Java source files exceed the total size limit.");
-            }
-            if (size > MAX_FILE_BYTES) {
+        for (var source : sources) {
+            String filename = source.path();
+            if (source.size() > SourceFiles.MAX_FILE_BYTES) {
                 unparsed++;
                 findingCount++;
                 addFinding(findings, new Finding(filename, 1, 1, "source_file_too_large", ""));
                 continue;
             }
-            var parsed = parser.parse(source);
+            var parsed = parser.parse(new ByteArrayInputStream(source.read()), UTF_8);
             if (!parsed.isSuccessful() || parsed.getResult().isEmpty()) {
                 unparsed++;
                 findingCount++;

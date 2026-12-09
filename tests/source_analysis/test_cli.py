@@ -4,7 +4,7 @@ from pathlib import Path
 import subprocess
 from tempfile import TemporaryDirectory
 import unittest
-from zipfile import ZipFile
+from zipfile import ZIP_DEFLATED, ZipFile
 
 ROOT = Path(__file__).resolve().parents[2]
 MAPPED_FORGE = "forge-1.17.1-37.1.1_mapped_official_1.17.1.jar"
@@ -217,3 +217,57 @@ class Instances {
         report = json.loads(self.run_tool("scan", self.index, self.input).stdout)
         self.assertEqual(report["findingCount"], 0)
         self.assertTrue(any("does not support instance" in line for line in report["limitations"]))
+
+    def test_scans_a_source_zip_in_place_and_ignores_build_files(self):
+        self.build_index()
+        archive = self.root / "source.zip"
+        java = "import net.minecraft.world.level.Level;\nclass Example { void check(Level level) { level.removedCall(); } }"
+        source_path = "project/src/main/java/Example.java"
+        with ZipFile(archive, "w", ZIP_DEFLATED) as output:
+            output.writestr("project/", b"")
+            output.writestr(source_path, java)
+            output.writestr("project/build.gradle", "this must never run")
+            output.writestr("project/nested.zip", b"not analyzed")
+        report = json.loads(self.run_tool("scan", self.index, archive).stdout)
+        file = self.input / source_path
+        file.parent.mkdir(parents=True)
+        file.write_text(java)
+        from_directory = json.loads(self.run_tool("scan", self.index, self.input).stdout)
+        self.assertEqual(report, from_directory)
+        self.assertEqual(report["parsedFiles"], 1)
+        self.assertEqual(report["findings"][0]["file"], source_path)
+        self.assertEqual(report["findings"][0]["line"], 2)
+        self.assertFalse((self.root / "project").exists())
+
+    def test_rejects_unsafe_duplicate_or_excessively_compressed_archives(self):
+        self.build_index()
+        archive = self.root / "source.zip"
+        cases = (
+            ([("../Escape.java", b"class Escape {}")], "unsafe or duplicate"),
+            ([("pkg/Mod.java", b"class Mod {}"), ("pkg/mod.java", b"class mod {}")], "unsafe or duplicate"),
+            ([("Compressed.java", b" " * (2 * 1024 * 1024))], "expansion limit"),
+        )
+        for files, error in cases:
+            with self.subTest(path=files[0][0]):
+                with ZipFile(archive, "w", ZIP_DEFLATED) as output:
+                    for name, content in files:
+                        output.writestr(name, content)
+                result = self.run_tool("scan", self.index, archive, check=False)
+                self.assertEqual(result.returncode, 1)
+                self.assertIn(error, result.stderr)
+                self.assertEqual(result.stdout, "")
+
+    def test_source_zip_size_and_entry_limits(self):
+        self.build_index()
+        archive = self.root / "source.zip"
+        with archive.open("wb") as output:
+            output.truncate(32 * 1024 * 1024 + 1)
+        too_large = self.run_tool("scan", self.index, archive, check=False)
+        self.assertEqual(too_large.returncode, 1)
+        self.assertIn("exceeds 32 MiB", too_large.stderr)
+        with ZipFile(archive, "w") as output:
+            for number in range(12001):
+                output.writestr(f"resources/data{number}.txt", b"")
+        too_many = self.run_tool("scan", self.index, archive, check=False)
+        self.assertEqual(too_many.returncode, 1)
+        self.assertIn("too many entries", too_many.stderr)

@@ -127,3 +127,10 @@ Milestone one is in implementation and verification. The public release acceptan
 - The analyzer now also checks calls and fields accessed through explicitly typed parameters, casts, and direct constructions. It considers inherited entries, variable-length arguments and methods inherited from Java's `Object`. It skips unresolved parent types and receivers that require more type inference.
 - The Java 16 fixture generates the new index format using its own `Object` class. Older indexes can still be read at their original coverage level. Added a real Forge probe containing an inherited instance method and an intentionally absent instance method.
 - The analyzer compiled locally with `javac --release 16`. All five source-analysis tests and 17 inspection tests passed. Workflow syntax and `git diff --check` passed. The updated hosted Forge probe remains to be run. Private source uploads and patch generation remain pending.
+
+## 2026-12-09 · Source ZIP support
+
+- The user reported that both hosted checks passed for instance method and field analysis.
+- The standalone analyzer now accepts a source ZIP or a directory. It reads Java entries in place, keeps their relative paths in the report, and skips build files and nested archives. It rejects unsafe or duplicate paths and bounds archive size, source expansion, and entry count.
+- The real Forge job’s source probe now uses a ZIP. The new ZIP path passed the local analyzer tests, including directory/ZIP report equivalence, traversal and duplicate path rejection, compression limits, byte limits, and entry limits. All eight source-analysis tests and 17 JAR inspection tests passed. Workflow syntax, Python compilation, Compose configuration, and `git diff --check` passed.
+- Private website source uploads are still pending. Hosted verification for this slice can be batched with the next substantial source upload change.

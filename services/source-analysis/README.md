@@ -18,14 +18,16 @@ docker run --rm --network none \
   ' > /tmp/modbackport-forge-1.17.1-types.txt
 ```
 
-Point the scanner at the main Java source directory of the mod, usually `src/main/java`.
+Point the scanner at the main Java source directory of the mod, usually `src/main/java`, or give it a ZIP containing the source. The scan opens Java files inside the ZIP in place and reports their paths relative to the archive.
 
 ```sh
 java -Xmx256m -jar services/source-analysis/target/source-analysis.jar scan \
-  /tmp/modbackport-forge-1.17.1-types.txt /path/to/mod/src/main/java
+  /tmp/modbackport-forge-1.17.1-types.txt /path/to/mod-source.zip
 ```
 
 The scanner parses Java syntax through Java 21. It checks explicit imports, fully qualified type and annotation names, and selected method and field references. For object calls, it uses the declared type of a method or constructor parameter, a cast, or a direct construction. Method checks use the method name and argument count, including variable-length argument lists. The scanner skips member checks when it cannot establish the type or when the target index lacks information about a parent type. It reports files it could not parse and includes up to 1,000 findings. The report also carries the total finding count. A missing type means the name is absent from the index under Mojang's official names. Source using different names needs to be remapped first.
+
+ZIP inputs are limited to 32 MiB and 12,000 entries. The scanner accepts up to 3,000 Java files, totaling at most 32 MiB when expanded, and skips individual Java files over 1 MiB. It rejects unsafe archive paths, duplicate paths, and excessive expansion. Source ZIPs are read locally by the tool. The website upload flow remains a later step.
 
 Local variable type resolution, inferred receiver types, argument type matching, access permissions, wildcard imports, and third-party dependency checks remain outside this scan. Rebuild an older index with the Forge fixture’s Java 16 to enable the newer member checks. The scan never invokes an uploaded build script or executes the source. A clean report still needs a build and gameplay testing. GitHub can check the analyzer against the real Forge target through the optional Forge smoke run.
 
