@@ -140,3 +140,10 @@ Milestone one is in implementation and verification. The public release acceptan
 - The dashboard and existing private queue can now handle a source ZIP when `SOURCE_ANALYSIS_ENABLED=true`. Source ZIPs get a separate file-and-line report. They keep the same owner, expiry and deletion rules as JAR jobs and are excluded from Modrinth lookups.
 - The dedicated launcher starts a fixed networkless source parser image with a trusted Forge 1.17.1 index. The container receives ZIP bytes on stdin and uses only a size-limited temporary filesystem. Source analysis remains off by default until the parser image is built. Setup is documented in `services/source-analysis/README.md`.
 - The optional Forge job now includes a live source upload and cross-account access test. The report contract and frontend types were updated, with hosted regeneration and parity checks pending. All nine local source tests and 18 inspection and launcher tests passed. Python compilation, limited frontend TypeScript checking, Compose configuration and workflow syntax checks passed. The session cannot access the Docker daemon, so the full source upload has not run here.
+
+## 2026-12-09 · Local variables and inherited API checks
+
+- The user confirmed both hosted checks passed for the private source upload milestone, including the real Forge upload and report access test.
+- The source analyzer now follows typed local variables, loop declarations, and simple `var` assignments from constructors, casts, or known variables. It respects block scope and declaration order. It skips unresolved return types and scopes where a receiver's binding is uncertain.
+- The target index now reads inherited class and interface members from available libraries on the trusted development classpath and Java toolchain. It retains the classpath order and only reports missing members for Minecraft or Forge source references.
+- The analyzer compiled locally with `javac --release 16`. All 10 source analysis tests and 18 inspection tests passed. Workflow syntax and Git whitespace checks passed. Updated hosted verification can be batched with the next major change.

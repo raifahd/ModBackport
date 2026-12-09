@@ -131,6 +131,7 @@ final class TargetIndex {
 
     static void build(Path classpathFile, Path output) throws IOException {
         var types = new TreeMap<String, TypeMembers>();
+        var externalClasses = new HashMap<String, Path>();
         boolean mappedForgeFound = false;
         for (String entry : Files.readAllLines(classpathFile)) {
             if (entry.isBlank() || !entry.endsWith(".jar")) {
@@ -146,11 +147,16 @@ final class TargetIndex {
                     mappedForgeFound = true;
                 }
                 var entries = jar.versionedStream()
-                    .filter(file -> file.getName().endsWith(".class"))
-                    .filter(file -> inScope(file.getName().replace('/', '.')))
+                    .filter(file -> file.getName().endsWith(".class") && !file.getName().startsWith("META-INF/"))
                     .iterator();
                 while (entries.hasNext()) {
-                    try (var stream = jar.getInputStream(entries.next())) {
+                    var file = entries.next();
+                    String entryName = qualified(file.getName().substring(0, file.getName().length() - ".class".length()));
+                    if (!inScope(entryName)) {
+                        externalClasses.putIfAbsent(entryName, path);
+                        continue;
+                    }
+                    try (var stream = jar.getInputStream(file)) {
                         var reader = new ClassReader(stream);
                         String name = qualified(reader.getClassName());
                         if (inScope(name) && !types.containsKey(name)) {
@@ -170,7 +176,47 @@ final class TargetIndex {
             }
             types.put("java.lang.Object", readMembers(new ClassReader(objectClass)));
         }
+        addAncestorMembers(types, externalClasses);
         Files.writeString(output, new Gson().toJson(new Catalog(3, TARGET, types)) + "\n");
+    }
+
+    private static void addAncestorMembers(Map<String, TypeMembers> types, Map<String, Path> externalClasses) throws IOException {
+        var pending = new ArrayDeque<String>();
+        var attempted = new HashSet<String>();
+        types.values().forEach(type -> pending.addAll(type.parents));
+        while (!pending.isEmpty()) {
+            String name = pending.removeFirst();
+            if (types.containsKey(name) || !attempted.add(name)) {
+                continue;
+            }
+            TypeMembers type = externalMembers(name, externalClasses.get(name));
+            if (type != null) {
+                types.put(name, type);
+                pending.addAll(type.parents);
+            }
+        }
+    }
+
+    private static TypeMembers externalMembers(String name, Path library) throws IOException {
+        String entry = name.replace('.', '/') + ".class";
+        try (var stream = ClassLoader.getPlatformClassLoader().getResourceAsStream(entry)) {
+            if (stream != null) {
+                return readMembers(new ClassReader(stream));
+            }
+        }
+        if (library == null) {
+            return null;
+        }
+        try (var jar = new JarFile(library.toFile(), false, JarFile.OPEN_READ, Runtime.Version.parse("16"))) {
+            var file = jar.getJarEntry(entry);
+            if (file == null) {
+                return null;
+            }
+            try (var stream = jar.getInputStream(file)) {
+                var reader = new ClassReader(stream);
+                return name.equals(qualified(reader.getClassName())) ? readMembers(reader) : null;
+            }
+        }
     }
 
     static TargetIndex read(Path file) throws IOException {

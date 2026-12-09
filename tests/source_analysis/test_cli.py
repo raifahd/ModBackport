@@ -34,8 +34,8 @@ class SourceAnalysisTests(unittest.TestCase):
                 " public int visible; public int getBlock(int offset) { return offset; } }"
             ),
             "net/minecraft/world/level/ParentLevel.java": (
-                "package net.minecraft.world.level; public class ParentLevel {"
-                " public int inherited; public int getParentBlock(int... offsets) { return 0; } }"
+                "package net.minecraft.world.level; public class ParentLevel extends third.party.LibraryParent implements AutoCloseable {"
+                " public int inherited; public void close() {} public int getParentBlock(int... offsets) { return 0; } }"
             ),
             "net/minecraftforge/common/MinecraftForge.java": (
                 "package net.minecraftforge.common; public class MinecraftForge extends ForgeParent {"
@@ -50,6 +50,9 @@ class SourceAnalysisTests(unittest.TestCase):
                 "package net.minecraftforge.common; public class Partial extends third.party.Unindexed {}"
             ),
             "third/party/Unindexed.java": "package third.party; public class Unindexed {}",
+            "third/party/LibraryParent.java": (
+                "package third.party; public class LibraryParent { public void inheritedLibraryMethod() {} }"
+            ),
             "net/minecraftforge/fml/common/Mod.java": (
                 "package net.minecraftforge.fml.common; public @interface Mod {}"
             ),
@@ -65,7 +68,8 @@ class SourceAnalysisTests(unittest.TestCase):
         jar = self.root / MAPPED_FORGE
         with ZipFile(jar, "w") as output:
             for file in classes.rglob("*.class"):
-                output.write(file, file.relative_to(classes))
+                if file.name != "Unindexed.class":
+                    output.write(file, file.relative_to(classes))
         self.classpath.write_text(str(jar) + "\n")
         self.run_tool("index", self.classpath, self.index)
 
@@ -146,6 +150,7 @@ class Members {
             (9, "target_static_method_missing", "hook"),
             (12, "target_static_method_missing", "removedCall"),
             (15, "target_static_field_or_type_missing", "REMOVED_FIELD"),
+            (19, "target_instance_method_missing", "anInstanceCall"),
         ])
 
     def test_skips_shadowed_owners_and_handles_old_indexes(self):
@@ -206,6 +211,7 @@ class Instances {
             (11, "target_instance_field_missing", "removedField"),
             (12, "target_instance_method_missing", "removedConstructionCall"),
             (13, "target_instance_method_missing", "removedCastCall"),
+            (18, "target_instance_method_missing", "unknownLocal"),
         ])
         catalog = json.loads(self.index.read_text())
         catalog["version"] = 2
@@ -286,3 +292,53 @@ class Instances {
         self.assertEqual(report["findings"][0]["code"], "target_instance_method_missing")
         malformed = subprocess.run(worker, input=b"not a zip", capture_output=True, check=True, timeout=20)
         self.assertEqual(json.loads(malformed.stdout), {"invalid": "invalid_source_archive"})
+
+    def test_resolves_local_types_by_scope_and_skips_unknown_initializers(self):
+        self.build_index()
+        (self.input / "Local.java").write_text("""import net.minecraft.world.level.Level;
+class Local {
+    Object outside;
+    void inspect(Level input, java.util.List<Level> levels) {
+        outside.toString();
+        Level local = input;
+        var fromCast = (Level) outside;
+        var constructed = new Level();
+        var alias = constructed;
+        local.removed();
+        fromCast.removed();
+        alias.removed();
+        alias.getBlock(1);
+        alias.inheritedLibraryMethod();
+        alias.close();
+        for (Level level : levels) {
+            level.missingInForEach();
+        }
+        for (Level loop = input; loop != null; loop = null) {
+            loop.missingInFor();
+        }
+        {
+            Object sibling = new Object();
+            sibling.toString();
+        }
+        {
+            Level sibling = input;
+            sibling.missingInSibling();
+        }
+        var unresolved = factory();
+        unresolved.someMember();
+        Runnable capture = () -> alias.skippedCapture();
+        outside.toString();
+    }
+    Object factory() { return null; }
+}
+""")
+        report = json.loads(self.run_tool("scan", self.index, self.input).stdout)
+        self.assertEqual([(f["line"], f["symbol"].split(".")[-1]) for f in report["findings"]], [
+            (10, "removed"),
+            (11, "removed"),
+            (12, "removed"),
+            (17, "missingInForEach"),
+            (20, "missingInFor"),
+            (28, "missingInSibling"),
+        ])
+        self.assertTrue(all(f["code"] == "target_instance_method_missing" for f in report["findings"]))

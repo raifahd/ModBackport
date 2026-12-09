@@ -2,7 +2,6 @@ package com.modbackport.analysis;
 
 import com.github.javaparser.ast.CompilationUnit;
 import com.github.javaparser.ast.Node;
-import com.github.javaparser.ast.body.CallableDeclaration;
 import com.github.javaparser.ast.body.EnumConstantDeclaration;
 import com.github.javaparser.ast.body.Parameter;
 import com.github.javaparser.ast.body.TypeDeclaration;
@@ -11,7 +10,6 @@ import com.github.javaparser.ast.expr.CastExpr;
 import com.github.javaparser.ast.expr.EnclosedExpr;
 import com.github.javaparser.ast.expr.Expression;
 import com.github.javaparser.ast.expr.FieldAccessExpr;
-import com.github.javaparser.ast.expr.LambdaExpr;
 import com.github.javaparser.ast.expr.MethodCallExpr;
 import com.github.javaparser.ast.expr.NameExpr;
 import com.github.javaparser.ast.expr.ObjectCreationExpr;
@@ -35,7 +33,9 @@ final class MemberReferences {
         source.findAll(VariableDeclarator.class).forEach(node -> shadowed.add(node.getNameAsString()));
         source.findAll(Parameter.class).forEach(node -> shadowed.add(node.getNameAsString()));
         source.findAll(EnumConstantDeclaration.class).forEach(node -> shadowed.add(node.getNameAsString()));
-        source.findAll(TypePatternExpr.class).forEach(node -> shadowed.add(node.getNameAsString()));
+        var patterns = new HashSet<String>();
+        source.findAll(TypePatternExpr.class).forEach(node -> patterns.add(node.getNameAsString()));
+        shadowed.addAll(patterns);
 
         boolean hasStaticWildcard = false;
         for (var declaration : source.getImports()) {
@@ -60,11 +60,12 @@ final class MemberReferences {
             }
         }
         boolean checkStaticScopes = !hasStaticWildcard;
+        var bindings = new LocalBindings(type -> resolveType(type, imported, localTypes), patterns);
         for (var call : source.findAll(MethodCallExpr.class)) {
             call.getScope().ifPresent(scope -> {
                 String name = call.getNameAsString();
                 int arity = call.getArguments().size();
-                String instance = instanceOwner(scope, imported, localTypes);
+                String instance = instanceOwner(scope, imported, localTypes, bindings);
                 if (eligible(instance, target) && target.missingInstanceMethod(instance, name, arity)) {
                     add(file, call.getName(), "target_instance_method_missing", instance, name, findings);
                 }
@@ -77,7 +78,7 @@ final class MemberReferences {
         }
         for (var field : source.findAll(FieldAccessExpr.class)) {
             String name = field.getNameAsString();
-            String instance = instanceOwner(field.getScope(), imported, localTypes);
+            String instance = instanceOwner(field.getScope(), imported, localTypes, bindings);
             if (eligible(instance, target) && target.missingInstanceField(instance, name)) {
                 add(file, field.getName(), "target_instance_field_missing", instance, name, findings);
             }
@@ -88,7 +89,9 @@ final class MemberReferences {
         }
     }
 
-    private static String instanceOwner(Expression scope, Map<String, String> imported, Set<String> localTypes) {
+    private static String instanceOwner(
+        Expression scope, Map<String, String> imported, Set<String> localTypes, LocalBindings bindings
+    ) {
         while (scope instanceof EnclosedExpr enclosed) {
             scope = enclosed.getInner();
         }
@@ -100,21 +103,7 @@ final class MemberReferences {
             return resolveType(creation.getType(), imported, localTypes);
         }
         if (scope instanceof NameExpr name) {
-            return parameterOwner(name, imported, localTypes);
-        }
-        return "";
-    }
-
-    private static String parameterOwner(NameExpr name, Map<String, String> imported, Set<String> localTypes) {
-        String identifier = name.getNameAsString();
-        for (Node parent = name.getParentNode().orElse(null); parent != null; parent = parent.getParentNode().orElse(null)) {
-            if (parent instanceof LambdaExpr || parent instanceof TypeDeclaration<?> || parent instanceof ObjectCreationExpr) {
-                return "";
-            }
-            if (parent instanceof CallableDeclaration<?> callable) {
-                return callable.getParameterByName(identifier).filter(parameter -> !parameter.isVarArgs())
-                    .map(parameter -> resolveType(parameter.getType(), imported, localTypes)).orElse("");
-            }
+            return bindings.owner(name);
         }
         return "";
     }

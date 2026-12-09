@@ -74,9 +74,9 @@ final class SourceScanner {
                 ? "Checks explicit imports, qualified types and selected member references against the supplied target index."
                 : "This index only supports type checks. Rebuild it to check methods and fields.",
             target.hasInstanceData()
-                ? "Instance references are checked on explicitly typed parameters, casts and direct constructions."
+                ? "Instance references are checked on supported local variables, parameters, casts and direct constructions."
                 : "This index does not support instance references. Rebuild it to check them.",
-            "Calls are checked by name and argument count. Local variable types, argument types, access rules, wildcard imports and third-party APIs need separate analysis.",
+            "Calls are checked by name and argument count. Unresolved receiver types, argument types, access rules, wildcard imports and third-party APIs need separate analysis.",
             "Reports missing names under official mappings. Source using other mappings needs remapping first.",
             "Compilation and gameplay were not tested."
         ));

@@ -183,7 +183,7 @@ jobs:
               java -jar /source-analysis.jar scan /tmp/types.txt /smoke/src/main/java
               mkdir /tmp/member-probe
               printf "%s\n" "import net.minecraftforge.common.MinecraftForge;" \
-                "class Probe { void check(MinecraftForge forge) { Object bus = MinecraftForge.EVENT_BUS; MinecraftForge.modbackportMissingProbe(); forge.toString(); forge.modbackportMissingInstanceProbe(); } }" \
+                "class Probe { void check(MinecraftForge forge) { Object bus = MinecraftForge.EVENT_BUS; MinecraftForge.modbackportMissingProbe(); var local = forge; local.toString(); local.modbackportMissingInstanceProbe(); } }" \
                 > /tmp/member-probe/Probe.java
               jar --create --file /tmp/member-probe.zip -C /tmp/member-probe .
               java -jar /source-analysis.jar scan /tmp/types.txt /tmp/member-probe.zip

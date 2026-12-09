@@ -33,6 +33,6 @@ tasks.register('exportAnalysisClasspath') {
     doLast {
         def destination = output.get().asFile
         destination.parentFile.mkdirs()
-        destination.text = classpath.files.collect { it.absolutePath }.sort().join('\n') + '\n'
+        destination.text = classpath.files.collect { it.absolutePath }.join('\n') + '\n'
     }
 }
