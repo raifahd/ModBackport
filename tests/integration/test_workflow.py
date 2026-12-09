@@ -129,6 +129,14 @@ mandatory = true
 modId = "librarymod"
 versionRange = "[2,)"
 mandatory = true
+[[dependencies.probe]]
+modId = "librarymod"
+versionRange = "(,4)"
+mandatory = true
+[[dependencies.probe]]
+modId = "optionalmod"
+versionRange = "[10,)"
+mandatory = false
 """,
         })
         response = owner.post("inspections", data={"project": "testmod"}, files={"jar": ("mod-source.zip", fixture, "application/zip")})
@@ -155,6 +163,22 @@ mandatory = true
         self.assertEqual(report["official_release_lookup"]["match_method"], "user_selected")
         self.assertEqual(report["official_release_lookup"]["status"], "found")
         self.assertEqual(report["verification"], {"build": "not_run", "game_test": "not_run"})
+
+        self.assertEqual(report["forge_dependencies"], [{"mod_id": "librarymod", "ranges": ["[2,)", "(,4)"]}])
+        endpoint = f"inspections/{job_id}/dependencies/librarymod"
+        result = owner.get(endpoint, params={"project": "library-project"})
+        self.assertEqual(result.status_code, 200, result.text)
+        self.assertEqual(result.json()["release"]["status"], "found")
+        self.assertEqual(result.json()["release"]["match_method"], "user_selected")
+        self.assertEqual(result.json()["range_matches"], {
+            "matching": "matches", "excluded": "excluded", "too-new": "excluded", "unknown": "unknown",
+        })
+        self.assertEqual(outsider.get(endpoint, params={"project": "library-project"}).status_code, 404)
+        self.assertEqual(owner.get(endpoint.replace("librarymod", "optionalmod"), params={"project": "library-project"}).status_code, 404)
+        empty = owner.get(endpoint, params={"project": "other"})
+        self.assertEqual(empty.json()["release"]["status"], "not_found_on_modrinth")
+        self.assertEqual(empty.json()["range_matches"], {})
+        self.assertEqual(owner.get(endpoint, params={"project": "unavailable"}).status_code, 503)
 
     @unittest.skipUnless(os.getenv("SOURCE_COMPILE_ENABLED", "").lower() == "true", "source compiler is disabled")
     def test_private_source_java_compile_check(self):

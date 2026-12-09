@@ -1,15 +1,20 @@
 import json
 from urllib.parse import urlsplit
+from uuid import UUID
 
 import httpx
-from fastapi import APIRouter, Request
+from fastapi import APIRouter, Path, Request
 
 from modcontracts.report import Download, Lookup, Version
-from .auth import rate_limit, remote
+from modcontracts.source_report import DependencyLookup, RangeMatch, SourceCompatibilityReport
+from processor.candidate_builder import MOD_ID
+from processor.version_ranges import includes_version
+from .auth import Owner, rate_limit, remote
 from .config import MODRINTH_BASE, MODRINTH_USER_AGENT
-from .db import now
+from .db import Session, now
 from .errors import ApiError
-from .inspections import PROJECT
+from .inspections import PROJECT, missing, owned
+from .models import Report
 
 router = APIRouter()
 MAX_RESPONSE = 2 * 1024 * 1024
@@ -100,3 +105,27 @@ def public_lookup(project: str, request: Request) -> Lookup:
         retry_headers = {"Retry-After": str(result.retry_after)} if result.retry_after is not None else None
         raise ApiError(503, result.reason or "upstream_error", "Modrinth is temporarily unavailable.", retry_headers)
     return result
+
+
+@router.get("/inspections/{job_id}/dependencies/{mod_id}")
+def dependency_lookup(
+    job_id: UUID, project: str, request: Request, owner: Owner, mod_id: str = Path(pattern=MOD_ID.pattern),
+) -> DependencyLookup:
+    if not PROJECT.fullmatch(project):
+        raise ApiError(422, "invalid_project", "Enter a Modrinth project ID or slug.")
+    with Session() as db:
+        job, upload = owned(db, owner.id, job_id)
+        stored = db.get(Report, job.id)
+        if stored is None or not upload.filename.lower().endswith(".zip"):
+            raise missing()
+        report = SourceCompatibilityReport.model_validate(stored.payload)
+        dependency = next((item for item in report.forge_dependencies if item.mod_id == mod_id), None)
+        if dependency is None:
+            raise missing()
+
+    release = public_lookup(project, request)
+    matches: dict[str, RangeMatch] = {}
+    for version in release.versions:
+        checks = [includes_version(version_range, version.number) for version_range in dependency.ranges]
+        matches[version.id] = "excluded" if False in checks else "matches" if checks and all(checks) else "unknown"
+    return DependencyLookup(release=release, range_matches=matches)

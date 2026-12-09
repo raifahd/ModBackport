@@ -252,11 +252,12 @@ jobs:
           import os
           from pathlib import Path
           from candidate_fixture import candidate_zip
-          from fixtures import archive
+          from fixtures import archive, dependency_source_zip
 
           root = Path(os.environ["SOURCE_TEST_FIXTURE"])
           root.mkdir(exist_ok=True)
           (root / "candidate.zip").write_bytes(candidate_zip())
+          (root / "dependency.zip").write_bytes(dependency_source_zip())
           header = b"import net.minecraftforge.common.MinecraftForge; class Probe { void check(MinecraftForge forge) { "
           for name, call in [("before", b"forge.modbackportMissingMember();"), ("after", b"forge.toString();")]:
               (root / (name + ".zip")).write_bytes(archive({

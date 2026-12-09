@@ -91,3 +91,7 @@ The dedicated launcher accepts a build mode and sends ZIP bytes to a fresh candi
 The worker stores a bounded candidate in private object storage under a key derived from the upload ID. The attempt fence and upload lock protect publication. The report records the size and SHA-256. `GET /v1/inspections/{id}/candidate` checks owner and expiry and serves the verified bytes as an attachment. Deleting or expiring the upload revokes access and schedules cleanup of both objects.
 
 After testing a downloaded candidate in Minecraft, the owner can save the result through `POST /v1/inspections/{id}/game-test`. The request includes the candidate SHA-256 and an outcome. The API checks ownership, expiry and the digest before updating the private report. It records the time of the owner's report and keeps the build outcome independent.
+
+## Required mod release checks
+
+New source reports keep the required Forge mod IDs and the ranges read from their manifests. `GET /v1/inspections/{id}/dependencies/{mod_id}?project={project}` checks a public Modrinth project chosen by the owner. It filters to Forge 1.17.1 and compares each listed version to every recorded numeric Maven range for that dependency. An excluded range takes precedence. Unsupported syntax and qualified version strings need manual review. The lookup compares listing text. The owner checks the downloaded JAR's mod ID, declared version, Forge requirements and licence before use.

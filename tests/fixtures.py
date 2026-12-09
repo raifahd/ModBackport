@@ -32,3 +32,18 @@ def archive(entries: dict[str, bytes] | None = None) -> bytes:
         for name, value in (entries if entries is not None else {"META-INF/mods.toml": FORGE, "Mod.class": header(60)}).items():
             jar.writestr(name, value)
     return output.getvalue()
+
+
+def dependency_source_zip():
+    return archive({
+        "src/main/java/Probe.java": b"class Probe {}",
+        "src/main/resources/META-INF/mods.toml": b"""
+modLoader = "javafml"
+loaderVersion = "[37,)"
+license = "MIT"
+[[dependencies.probe]]
+modId = "librarymod"
+versionRange = "[2,)"
+mandatory = true
+""",
+    })

@@ -3,6 +3,7 @@
 import { useState, type FormEvent } from "react";
 import { api, message, type Job, type SourceReport } from "@/lib/api";
 import { codeText, nextSteps, projectText, readinessText, summarizeSource } from "@/lib/source-checklist";
+import { DependencyCheck } from "./dependency-check";
 import { CompareSource } from "./compare-source";
 import { ReleaseCheck } from "./release-check";
 import { Button, buttonClass } from "./ui/button";
@@ -118,6 +119,7 @@ export function SourceReportView({ jobId, report, comparisonOptions, onReport }:
       <h3>Dependencies and licence</h3>
       <Findings items={projectDetails} labels={projectText} />
     </section>}
+    {report.forge_dependencies.length > 0 && <DependencyCheck jobId={jobId} dependencies={report.forge_dependencies} />}
     <section>
       <h3>Files and lines to review</h3>
       {codeFindings.length ? <Findings items={codeFindings} labels={codeText} /> : <p>The code checks found no issues in the files they could read.</p>}

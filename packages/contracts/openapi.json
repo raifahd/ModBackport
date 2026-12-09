@@ -527,6 +527,65 @@
         }
       }
     },
+    "/v1/inspections/{job_id}/dependencies/{mod_id}": {
+      "get": {
+        "summary": "Dependency Lookup",
+        "operationId": "dependency_lookup_v1_inspections__job_id__dependencies__mod_id__get",
+        "parameters": [
+          {
+            "name": "job_id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid",
+              "title": "Job Id"
+            }
+          },
+          {
+            "name": "mod_id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "pattern": "[a-z][a-z0-9_]{1,63}",
+              "title": "Mod Id"
+            }
+          },
+          {
+            "name": "project",
+            "in": "query",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "title": "Project"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/DependencyLookup"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
     "/health/live": {
       "get": {
         "summary": "Live",
@@ -776,6 +835,31 @@
         ],
         "title": "Dependency"
       },
+      "DependencyLookup": {
+        "properties": {
+          "release": {
+            "$ref": "#/components/schemas/Lookup"
+          },
+          "range_matches": {
+            "additionalProperties": {
+              "type": "string",
+              "enum": [
+                "matches",
+                "excluded",
+                "unknown"
+              ]
+            },
+            "type": "object",
+            "title": "Range Matches"
+          }
+        },
+        "type": "object",
+        "required": [
+          "release",
+          "range_matches"
+        ],
+        "title": "DependencyLookup"
+      },
       "Download": {
         "properties": {
           "filename": {
@@ -885,6 +969,27 @@
           "evidence"
         ],
         "title": "Finding"
+      },
+      "ForgeDependency": {
+        "properties": {
+          "mod_id": {
+            "type": "string",
+            "title": "Mod Id"
+          },
+          "ranges": {
+            "items": {
+              "type": "string"
+            },
+            "type": "array",
+            "title": "Ranges"
+          }
+        },
+        "type": "object",
+        "required": [
+          "mod_id",
+          "ranges"
+        ],
+        "title": "ForgeDependency"
       },
       "GameTestUpdate": {
         "properties": {
@@ -1462,6 +1567,13 @@
           "source_analysis": {
             "$ref": "#/components/schemas/SourceAnalysis"
           },
+          "forge_dependencies": {
+            "items": {
+              "$ref": "#/components/schemas/ForgeDependency"
+            },
+            "type": "array",
+            "title": "Forge Dependencies"
+          },
           "official_release_lookup": {
             "anyOf": [
               {
@@ -1525,6 +1637,7 @@
           "target",
           "input_evidence",
           "source_analysis",
+          "forge_dependencies",
           "official_release_lookup",
           "compile_check",
           "build_detail",

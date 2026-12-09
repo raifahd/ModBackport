@@ -59,6 +59,19 @@ class SourceCompileResult(ReportModel):
     diagnostics: list[CompileDiagnostic]
 
 
+class ForgeDependency(ReportModel):
+    mod_id: str
+    ranges: list[str]
+
+
+RangeMatch = Literal["matches", "excluded", "unknown"]
+
+
+class DependencyLookup(ReportModel):
+    release: Lookup
+    range_matches: dict[str, RangeMatch]
+
+
 class CandidateArtifact(ReportModel):
     size: int
     sha256: str
@@ -76,6 +89,7 @@ class SourceCompatibilityReport(ReportModel):
     target: Target = Field(default_factory=Target)
     input_evidence: InputEvidence
     source_analysis: SourceAnalysis
+    forge_dependencies: list[ForgeDependency] = Field(default_factory=list)
     official_release_lookup: Lookup | None = None
     compile_check: SourceCompileResult | None = None
     build_detail: str | None = None

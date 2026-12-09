@@ -1,4 +1,4 @@
-import type { Lookup } from "@/lib/api";
+import type { DependencyLookup, Lookup } from "@/lib/api";
 
 const lookupText = {
   found: "Versions listed for Forge 1.17.1",
@@ -7,7 +7,13 @@ const lookupText = {
   unavailable: "Modrinth lookup unavailable",
 };
 
-export function ReleaseCheck({ lookup }: { lookup?: Lookup | null }) {
+const rangeText = {
+  matches: "Listed version matches the declared ranges",
+  excluded: "Listed version is outside a declared range",
+  unknown: "Version range needs review",
+};
+
+export function ReleaseCheck({ lookup, rangeMatches }: { lookup?: Lookup | null; rangeMatches?: DependencyLookup["range_matches"] }) {
   if (!lookup) return <section>
     <h3>Modrinth release check</h3>
     <p className="muted">No public project was supplied for this source ZIP.</p>
@@ -23,6 +29,7 @@ export function ReleaseCheck({ lookup }: { lookup?: Lookup | null }) {
         : lookup.reason && <p className="muted">{lookup.reason.replaceAll("_", " ")}</p>}
       {lookup.versions.length > 0 && <ul>
         {lookup.versions.map((version) => <li key={version.id}><a className="text-link" href={version.url}>{version.number}</a> · {version.channel}
+          {rangeMatches?.[version.id] && <> · {rangeText[rangeMatches[version.id]]}</>}
           {version.files.length > 0 && <ul>{version.files.map((file) => <li key={file.url}><a className="text-link" href={file.url}>{file.filename}</a> · {file.size.toLocaleString()} bytes</li>)}</ul>}
         </li>)}
       </ul>}

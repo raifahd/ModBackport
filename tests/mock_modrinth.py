@@ -22,6 +22,24 @@ def response(path: str) -> tuple[int, object, dict[str, str]]:
         if parse_qs(parsed.query) != {"loaders": ['["forge"]'], "game_versions": ['["1.17.1"]']}:
             return 400, {}, {}
         return 200, VERSIONS, {}
+    if parsed.path == "/v2/project/library-project":
+        return 200, {**PROJECT, "id": "library-project", "title": "Library Project"}, {}
+    if parsed.path == "/v2/project/library-project/version":
+        if parse_qs(parsed.query) != {"loaders": ['["forge"]'], "game_versions": ['["1.17.1"]']}:
+            return 400, {}, {}
+        return 200, [
+            {
+                **VERSIONS[0], "id": identifier, "project_id": "library-project", "version_number": number,
+                "version_type": channel, "loaders": [loader],
+            }
+            for identifier, number, channel, loader in (
+                ("matching", "2.2", "release", "forge"),
+                ("excluded", "1.8", "release", "forge"),
+                ("too-new", "4.0", "release", "forge"),
+                ("unknown", "2.3-beta", "beta", "forge"),
+                ("wrong-loader", "2.5", "release", "fabric"),
+            )
+        ], {}
     if parsed.path == "/v2/project/limited":
         return 429, {}, {"Retry-After": "23"}
     if parsed.path == "/v2/project/unavailable":

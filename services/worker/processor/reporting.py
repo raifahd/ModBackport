@@ -1,7 +1,8 @@
 from modcontracts.report import CompatibilityReport, Finding, InputEvidence, Lookup, Metadata, Target
 
-from modcontracts.source_report import SourceAnalysis, SourceCompatibilityReport, SourceFinding, SourceScan
+from modcontracts.source_report import ForgeDependency, SourceAnalysis, SourceCompatibilityReport, SourceFinding, SourceScan
 
+from .candidate_builder import MOD_ID
 from .source_readiness import assess_dependency, loader_readiness
 from .version_ranges import includes_version
 
@@ -96,6 +97,7 @@ def build_source_report(
 ) -> SourceCompatibilityReport:
     target = Target()
     assessed: list[SourceFinding] = []
+    dependencies: dict[str, list[str]] = {}
     loaders = {finding.symbol for finding in scan.findings if finding.code == "source_loader_detected"}
     loader = loader_readiness(loaders)
     if loader is not None:
@@ -108,6 +110,10 @@ def build_source_report(
         )
         if result is not None:
             code, message = result
+            if code == "source_dependency_needs_release" and MOD_ID.fullmatch(declaration.id):
+                ranges = dependencies.setdefault(declaration.id, [])
+                if declaration.constraint not in ranges:
+                    ranges.append(declaration.constraint)
             # Keep each module/manifest's evidence separate, even when dependency names match.
             if declaration.owner:
                 message = f"{declaration.owner}: {message}"
@@ -121,4 +127,9 @@ def build_source_report(
         "findings": (assessed + analysis.findings)[:1000],
         "findingCount": len(assessed) + analysis.findingCount,
     })
-    return SourceCompatibilityReport(input_evidence=input_evidence, source_analysis=analysis, official_release_lookup=release)
+    return SourceCompatibilityReport(
+        input_evidence=input_evidence,
+        source_analysis=analysis,
+        forge_dependencies=[ForgeDependency(mod_id=mod_id, ranges=ranges) for mod_id, ranges in sorted(dependencies.items())],
+        official_release_lookup=release,
+    )

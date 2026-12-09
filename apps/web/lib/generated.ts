@@ -209,6 +209,23 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/v1/inspections/{job_id}/dependencies/{mod_id}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** Dependency Lookup */
+        get: operations["dependency_lookup_v1_inspections__job_id__dependencies__mod_id__get"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/health/live": {
         parameters: {
             query?: never;
@@ -323,6 +340,14 @@ export interface components {
             /** Side */
             side: string | null;
         };
+        /** DependencyLookup */
+        DependencyLookup: {
+            release: components["schemas"]["Lookup"];
+            /** Range Matches */
+            range_matches: {
+                [key: string]: "matches" | "excluded" | "unknown";
+            };
+        };
         /** Download */
         Download: {
             /** Filename */
@@ -365,6 +390,13 @@ export interface components {
             message: string;
             /** Evidence */
             evidence: string[];
+        };
+        /** ForgeDependency */
+        ForgeDependency: {
+            /** Mod Id */
+            mod_id: string;
+            /** Ranges */
+            ranges: string[];
         };
         /** GameTestUpdate */
         GameTestUpdate: {
@@ -578,6 +610,8 @@ export interface components {
             target: components["schemas"]["Target"];
             input_evidence: components["schemas"]["InputEvidence"];
             source_analysis: components["schemas"]["SourceAnalysis"];
+            /** Forge Dependencies */
+            forge_dependencies: components["schemas"]["ForgeDependency"][];
             official_release_lookup: components["schemas"]["Lookup"] | null;
             compile_check: components["schemas"]["SourceCompileResult"] | null;
             /** Build Detail */
@@ -1084,6 +1118,40 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["Lookup"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    dependency_lookup_v1_inspections__job_id__dependencies__mod_id__get: {
+        parameters: {
+            query: {
+                project: string;
+            };
+            header?: never;
+            path: {
+                job_id: string;
+                mod_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["DependencyLookup"];
                 };
             };
             /** @description Validation Error */

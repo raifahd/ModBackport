@@ -9,6 +9,7 @@ export type JarReport = components["schemas"]["CompatibilityReport"];
 export type SourceReport = components["schemas"]["SourceCompatibilityReport"];
 export type Report = JarReport | SourceReport;
 export type Lookup = components["schemas"]["Lookup"];
+export type DependencyLookup = components["schemas"]["DependencyLookup"];
 
 export class ApiError extends Error {
   constructor(public status: number, message: string, public code?: string) {

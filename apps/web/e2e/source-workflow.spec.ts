@@ -70,3 +70,23 @@ test("download a reviewed candidate and record a manual game test", async ({ pag
   await expect(page.getByText("Game test passed", { exact: true })).toBeVisible();
   await expect(page.getByText(/Build passed/)).toBeVisible();
 });
+
+test("compare listed dependency releases with the source requirement", async ({ page }) => {
+  test.skip(!fixtures, "requires the optional trusted Forge source worker");
+  await page.goto("/register");
+  await page.getByLabel("Email address").fill(`${randomUUID()}@example.com`);
+  await page.getByLabel("Password").fill("a long browser test passphrase");
+  await page.getByRole("button", { name: "Create account" }).click();
+
+  await page.getByLabel("Analyze Java source").check();
+  await page.getByLabel("Java source ZIP").setInputFiles(`${fixtures}/dependency.zip`);
+  await page.getByRole("button", { name: "Analyze source", exact: true }).click();
+
+  await expect(page.getByLabel("Required mod ID")).toHaveValue("librarymod", { timeout: 60_000 });
+  await page.getByLabel("Dependency’s Modrinth project").fill("library-project");
+  await page.getByRole("button", { name: "Check dependency releases" }).click();
+  await expect(page.getByText("Listed version matches the declared ranges")).toHaveCount(2);
+  await expect(page.getByText("Listed version is outside a declared range")).toBeVisible();
+  await expect(page.getByText("Version range needs review")).toBeVisible();
+  await expect(page.getByRole("link", { name: "2.5", exact: true })).toHaveCount(0);
+});
