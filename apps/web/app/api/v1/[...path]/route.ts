@@ -8,6 +8,7 @@ const resources = [
   /^modrinth\/modpack-files$/,
   /^inspections(?:\/[a-f0-9-]{36}(?:\/(?:events|report|candidate|game-test|recovered-source))?)?$/,
   /^inspections\/[a-f0-9-]{36}\/recovered-source\/analysis$/,
+  /^inspections\/[a-f0-9-]{36}\/source(?:\/build)?$/,
   /^inspections\/[a-f0-9-]{36}\/dependencies\/[a-z][a-z0-9_]{1,63}$/,
   /^uploads\/[a-f0-9-]{36}$/,
 ];

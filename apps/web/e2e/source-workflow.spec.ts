@@ -91,7 +91,7 @@ test("compare listed dependency releases with the source requirement", async ({ 
   await expect(page.getByRole("link", { name: "2.5", exact: true })).toHaveCount(0);
 });
 
-test("inspect an approved JAR, download and analyze its private source ZIP", async ({ page }) => {
+test("recover, analyze, and build from one approved JAR upload", async ({ page }) => {
   test.skip(!fixtures || process.env.SOURCE_RECOVERY_ENABLED !== "true", "requires optional source recovery");
   await page.goto("/register");
   await page.getByLabel("Email address").fill(`${randomUUID()}@example.com`);
@@ -115,4 +115,19 @@ test("inspect an approved JAR, download and analyze its private source ZIP", asy
   await expect(page.getByRole("heading", { name: "Source analysis report" })).toBeVisible({ timeout: 65_000 });
   await expect(page.getByRole("heading", { name: "recovery-recovered-source.zip" })).toBeVisible();
   await expect(page.getByText("not run", { exact: true })).toHaveCount(2);
+  if (process.env.SOURCE_BUILD_ENABLED === "true") {
+    await expect(page.getByRole("link", { name: "Download source ZIP for review" })).toBeVisible();
+    const build = page.getByRole("button", { name: "Build reviewed ZIP" });
+    await expect(build).toBeDisabled();
+    await page.getByLabel(/I reviewed this ZIP, included required licence notices/).check();
+    await build.click();
+    const candidate = page.getByRole("link", { name: "Download candidate JAR" });
+    await expect(candidate).toBeVisible({ timeout: 65_000 });
+    const candidateDownload = page.waitForEvent("download");
+    await candidate.click();
+    const jar = await candidateDownload;
+    expect(jar.suggestedFilename()).toBe("modbackport-forge-1.17.1-candidate.jar");
+    expect(await jar.failure()).toBeNull();
+    await expect(page.locator("p").filter({ hasText: /^Game test not run$/ })).toBeVisible();
+  }
 });

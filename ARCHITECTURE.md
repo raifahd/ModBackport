@@ -106,4 +106,6 @@ With `SOURCE_RECOVERY_ENABLED=true`, the owner can request recovery when uploadi
 
 The worker publishes the source review ZIP through the same attempt fence and private storage rules as candidate builds. `GET /v1/inspections/{id}/recovered-source` serves the ZIP after verifying ownership, expiry and the stored SHA-256. The report shows the recovered source or the reason recovery stopped. Build and game-test states are separate.
 
-With source analysis enabled, `POST /v1/inspections/{id}/recovered-source/analysis` verifies the recovered ZIP and queues it as a new private source inspection. It carries forward the selected public project and has its own retention and deletion controls. The job runs static source analysis. Compile checks and candidate builds still use the existing source submission workflow.
+With source analysis enabled, `POST /v1/inspections/{id}/recovered-source/analysis` verifies the recovered ZIP and queues it as a new private source inspection. It carries forward the selected public project and has its own retention and deletion controls. The job runs static source analysis.
+
+The owner can download the analyzed ZIP through `GET /v1/inspections/{id}/source`. After review, `POST /v1/inspections/{id}/source/build` checks the reviewed digest and queues a candidate job from those same verified bytes. The new build inspection has independent retention and uses the existing release check and isolated compiler. Changes to the source still go through the source ZIP upload.

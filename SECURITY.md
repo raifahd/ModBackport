@@ -55,3 +55,5 @@ An explicit author or licence approval is required before running the local reco
 The optional dashboard recovery flow uses the same networkless recovery image as the local command. The user confirms authorization and the official-release check for the submitted JAR. The worker stages the review ZIP in private storage. Owner access, deletion, expiry and download integrity checks apply to the ZIP.
 
 Starting analysis from a recovery report requires the same owner, a valid origin and the normal upload rate limit. The API checks the recovered ZIP's size and digest before storing it through private upload intake. The source inspection has its own expiry, and the owner can delete it from its report.
+
+A build requested from a completed source report requires the same owner, a valid origin, explicit review confirmation, and the exact SHA-256 from the report. The API verifies the source object before creating a separate private build inspection. The source upload must still belong to the owner and remain active when the build inspection is queued.

@@ -71,7 +71,7 @@ export function Dashboard({ sourceAnalysisEnabled, sourceCompileEnabled, sourceB
     <div>
       {selected ? <Inspection key={selected} id={selected} sourceComparisons={history.items.filter(
         (item) => item.id !== selected && item.status === "completed" && item.filename.toLowerCase().endsWith(".zip")
-      )} onAnalyze={sourceAnalysisEnabled ? openInspection : undefined} onStatus={(job) => {
+      )} onAnalyze={sourceAnalysisEnabled ? openInspection : undefined} onBuild={sourceBuildEnabled ? openInspection : undefined} onStatus={(job) => {
         setHistory((previous) => previous && ({ ...previous, items: previous.items.map((item) => item.id === job.id ? job : item) }));
       }} onDelete={() => { setSelected(undefined); void refresh(); }} /> :
       <section className="panel stack"><h2>Inspection details</h2><p className="muted">Choose a JAR to start a private inspection.</p></section>}
@@ -90,10 +90,11 @@ const failureMessages: Record<string, string> = {
   metadata_size_limit: "An archive metadata file exceeds the size limit.",
 };
 
-function Inspection({ id, sourceComparisons, onAnalyze, onStatus, onDelete }: {
+function Inspection({ id, sourceComparisons, onAnalyze, onBuild, onStatus, onDelete }: {
   id: string;
   sourceComparisons: Job[];
   onAnalyze?: (job: { id: string }) => void;
+  onBuild?: (job: { id: string }) => void;
   onStatus: (job: Job) => void;
   onDelete: () => void;
 }) {
@@ -153,6 +154,6 @@ function Inspection({ id, sourceComparisons, onAnalyze, onStatus, onDelete }: {
       {events.length > 0 && <details open><summary>Inspection log</summary><ul>{events.map((event) => <li key={event.sequence}>{event.message}</li>)}</ul></details>}
       {job && <div><Button variant="secondary" onClick={remove} disabled={deleting}>{deleting ? "Deleting…" : "Delete upload"}</Button></div>}
     </section>
-    {report && ("source_analysis" in report ? <SourceReportView jobId={id} report={report} onReport={setReport} comparisonOptions={sourceComparisons} /> : <ReportView jobId={id} report={report} onAnalyze={onAnalyze} />)}
+    {report && ("source_analysis" in report ? <SourceReportView jobId={id} report={report} onReport={setReport} comparisonOptions={sourceComparisons} onBuild={onBuild} /> : <ReportView jobId={id} report={report} onAnalyze={onAnalyze} />)}
   </div>;
 }

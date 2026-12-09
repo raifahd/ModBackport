@@ -1,7 +1,7 @@
 "use client";
 
 import { useState, type FormEvent } from "react";
-import { api, message, type Job, type SourceReport } from "@/lib/api";
+import { api, message, type Job, type JobCreated, type SourceReport } from "@/lib/api";
 import { codeText, nextSteps, projectText, readinessText, summarizeSource } from "@/lib/source-checklist";
 import { DependencyCheck } from "./dependency-check";
 import { CompareSource } from "./compare-source";
@@ -29,15 +29,37 @@ function Findings({ items, labels }: { items: Showing; labels: Record<string, st
   </li>)}</ul>;
 }
 
-export function SourceReportView({ jobId, report, comparisonOptions, onReport }: {
+export function SourceReportView({ jobId, report, comparisonOptions, onReport, onBuild }: {
   jobId: string;
   report: SourceReport;
   comparisonOptions: Job[];
   onReport: (report: SourceReport) => void;
+  onBuild?: (job: JobCreated) => void;
 }) {
   const [testStatus, setTestStatus] = useState(report.verification.game_test);
   const [savingTest, setSavingTest] = useState(false);
   const [testError, setTestError] = useState("");
+  const [reviewed, setReviewed] = useState(false);
+  const [building, setBuilding] = useState(false);
+  const [buildError, setBuildError] = useState("");
+
+  async function requestBuild(event: FormEvent<HTMLFormElement>) {
+    event.preventDefault();
+    if (!onBuild || !reviewed || building) return;
+    setBuilding(true);
+    setBuildError("");
+    try {
+      onBuild(await api<JobCreated>(`/inspections/${jobId}/source/build`, {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ reviewed: true, source_sha256: report.input_evidence.sha256 }),
+      }));
+    } catch (error) {
+      setBuildError(message(error));
+    } finally {
+      setBuilding(false);
+    }
+  }
 
   async function saveGameTest(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
@@ -58,6 +80,8 @@ export function SourceReportView({ jobId, report, comparisonOptions, onReport }:
   }
 
   const analysis = report.source_analysis;
+  const canRequestBuild = onBuild && !report.build_detail && report.verification.build === "not_run"
+    && (!report.official_release_lookup || report.official_release_lookup.status === "not_found_on_modrinth");
   const readiness = analysis.findings.filter((finding) => Object.hasOwn(readinessText, finding.code));
   const projectDetails = analysis.findings.filter((finding) => Object.hasOwn(projectText, finding.code));
   const codeFindings = analysis.findings.filter((finding) =>
@@ -93,6 +117,16 @@ export function SourceReportView({ jobId, report, comparisonOptions, onReport }:
       <h3>Candidate build and game test</h3>
       <p>Build <strong>{report.verification.build.replaceAll("_", " ")}</strong>{report.build_detail && <> · {report.build_detail}</>}</p>
       <p aria-live="polite">Game test <strong>{report.verification.game_test.replaceAll("_", " ")}</strong></p>
+      {canRequestBuild && <form className="form" onSubmit={requestBuild}>
+        <div><a className={buttonClass()} href={`/api/v1/inspections/${jobId}/source`} download>Download source ZIP for review</a></div>
+        <p className="muted">Build this ZIP as it is. If you edit the source, upload the updated ZIP instead.</p>
+        <label className="check">
+          <input type="checkbox" checked={reviewed} disabled={building} onChange={(event) => setReviewed(event.target.checked)} />
+          I reviewed this ZIP, included required licence notices, have permission to build and download it, and checked that the publisher offers no Forge 1.17.1 release.
+        </label>
+        <div><Button disabled={!reviewed || building}>{building ? "Starting build…" : "Build reviewed ZIP"}</Button></div>
+        {buildError && <p className="alert" role="alert">{buildError}</p>}
+      </form>}
       {report.game_test_recorded_at && <p className="muted">Reported by you on {new Date(report.game_test_recorded_at).toLocaleString()}.</p>}
       {report.verification.build === "passed" && report.candidate && <>
         <div><a className={buttonClass()} href={`/api/v1/inspections/${jobId}/candidate`} download>Download candidate JAR</a></div>

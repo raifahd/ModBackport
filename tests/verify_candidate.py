@@ -58,7 +58,17 @@ if __name__ == "__main__":
     assert custom.startswith(b"J"), custom
     verify_candidate(custom[1:], pack_metadata)
     if len(sys.argv) == 2:
+        # A recovery-to-build fixture must work before any Minecraft API names are restored.
+        plain_source = b"""package example;
+import net.minecraftforge.fml.common.Mod;
+@Mod("candidateprobe")
+public final class CandidateProbe {
+    public static int getCoordinate() { return 17; }
+}
+"""
+        recovered_fixture = run_parser(candidate_zip(java=plain_source), mode="build")
+        assert recovered_fixture.startswith(b"JPK\x03\x04"), recovered_fixture
         with Path(sys.argv[1]).open("xb") as output:
-            output.write(result)
+            output.write(recovered_fixture[1:])
     print("Candidate JAR verified: Forge metadata, Java 16 bytecode, runtime mapping, resource and licence.")
     print("Game test not run.")

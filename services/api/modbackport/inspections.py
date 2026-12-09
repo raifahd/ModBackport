@@ -2,7 +2,7 @@ from datetime import timedelta
 from hashlib import sha256
 from io import BytesIO
 import re
-from typing import BinaryIO
+from typing import BinaryIO, Literal
 from uuid import UUID, uuid4
 
 from botocore.exceptions import BotoCoreError, ClientError
@@ -40,13 +40,18 @@ class GameTestUpdate(BaseModel):
     status: GameTestStatus
 
 
+class SourceBuildReview(BaseModel):
+    source_sha256: str = Field(pattern=r"^[0-9a-f]{64}$", min_length=64, max_length=64)
+    reviewed: Literal[True]
+
+
 def missing() -> ApiError:
     return ApiError(404, "not_found", "The requested resource was not found.")
 
 
 def intake(
     owner: UUID, filename: str, stream: BinaryIO, project: str | None, consent: bool, compile_requested: bool = False,
-    build_requested: bool = False, recovery_requested: bool = False, *, recovered_from: UUID | None = None,
+    build_requested: bool = False, recovery_requested: bool = False, *, derived_from: UUID | None = None,
 ) -> JobCreated:
     filename = re.sub(r"[\x00-\x1f\x7f]", "", filename.replace("\\", "/").rsplit("/", 1)[-1])[-255:]
     source_upload = filename.lower().endswith(".zip")
@@ -88,8 +93,8 @@ def intake(
     except (BotoCoreError, ClientError):
         raise ApiError(503, "storage_unavailable", "The private upload could not be stored. Try again shortly.") from None
     with Session.begin() as db:
-        if recovered_from is not None:
-            _, original = owned(db, owner, recovered_from, lock_upload=True)
+        if derived_from is not None:
+            _, original = owned(db, owner, derived_from, lock_upload=True)
             if original.expires_at <= now():
                 raise missing()
         upload = db.get(Upload, upload_id, with_for_update=True)
@@ -279,7 +284,50 @@ def analyze_recovered_source(job_id: UUID, owner: Owner) -> JobCreated:
         suffix = "-recovered-source.zip"
         filename = upload.filename[:-4][:255 - len(suffix)] + suffix
         project = job.project
-    return intake(owner.id, filename, BytesIO(data), project, consent=False, recovered_from=job_id)
+    return intake(owner.id, filename, BytesIO(data), project, consent=False, derived_from=job_id)
+
+
+def completed_source(db, owner_id: UUID, job_id: UUID) -> tuple[Job, Upload]:
+    job, upload = owned(db, owner_id, job_id)
+    if not upload.filename.lower().endswith(".zip"):
+        raise missing()
+    if job.status != "completed" or db.get(Report, job.id) is None:
+        raise ApiError(409, "report_unavailable", "Wait for a completed source analysis before reviewing this ZIP.")
+    return job, upload
+
+
+@router.get("/inspections/{job_id}/source", response_class=Response, responses={
+    200: {"content": {"application/zip": {"schema": {"type": "string", "format": "binary"}}}},
+})
+def download_source(job_id: UUID, owner: Owner) -> Response:
+    with Session() as db:
+        _, upload = completed_source(db, owner.id, job_id)
+        key, size, digest = upload.object_key, upload.size, upload.sha256
+    rate_limit("source-download", str(owner.id), 30)
+    data = read_artifact(key, size, digest, UPLOAD_LIMIT, code="source_zip_unavailable", label="source ZIP")
+    return Response(data, media_type="application/zip", headers={
+        "Content-Disposition": 'attachment; filename="modbackport-reviewed-source.zip"',
+        "X-Content-Type-Options": "nosniff",
+    })
+
+
+@router.post("/inspections/{job_id}/source/build", status_code=202, dependencies=[Depends(origin)])
+def build_reviewed_source(job_id: UUID, review: SourceBuildReview, owner: Owner) -> JobCreated:
+    with Session() as db:
+        job, upload = completed_source(db, owner.id, job_id)
+        if not SOURCE_ANALYSIS_ENABLED or not SOURCE_BUILD_ENABLED:
+            raise ApiError(503, "source_build_unavailable", "Candidate builds are unavailable on this installation.")
+        if job.build_requested:
+            raise ApiError(409, "build_already_requested", "Open the original source report to request another candidate.")
+        if upload.sha256 != review.source_sha256:
+            raise ApiError(409, "source_changed", "Reload the report and review the current source ZIP.")
+        filename, project = upload.filename, job.project
+        key, size = upload.object_key, upload.size
+    rate_limit("upload", str(owner.id), 10)
+    data = read_artifact(
+        key, size, review.source_sha256, UPLOAD_LIMIT, code="source_zip_unavailable", label="source ZIP",
+    )
+    return intake(owner.id, filename, BytesIO(data), project, consent=False, build_requested=True, derived_from=job_id)
 
 
 def read_artifact(

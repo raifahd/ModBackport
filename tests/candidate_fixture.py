@@ -54,10 +54,10 @@ SOFTWARE.
 RESOURCE = b"candidate test resource\n"
 
 
-def candidate_zip(pack_metadata: bytes | None = None, *, manifest: bytes = MANIFEST):
+def candidate_zip(pack_metadata: bytes | None = None, *, manifest: bytes = MANIFEST, java: bytes = JAVA):
     root = "candidate-probe/"
     entries = {
-        root + "src/main/java/example/CandidateProbe.java": JAVA,
+        root + "src/main/java/example/CandidateProbe.java": java,
         root + "src/main/resources/META-INF/mods.toml": manifest,
         root + "src/main/resources/assets/candidateprobe/test.txt": RESOURCE,
         root + "LICENSE.txt": NOTICE,

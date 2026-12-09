@@ -358,7 +358,8 @@ versionRange = "[2,)"
                 self.assertEqual(analysis.status_code, 202, analysis.text)
                 source_job = analysis.json()
                 self.assertNotEqual(source_job["upload_id"], job["upload_id"])
-                source_path = f"inspections/{source_job['id']}/report"
+                source_inspection = f"inspections/{source_job['id']}"
+                source_path = f"{source_inspection}/report"
                 self.assertEqual(self.wait(owner, source_job["id"])["status"], "completed")
                 self.assertEqual(outsider.get(source_path).status_code, 404)
                 source = owner.get(source_path).json()
@@ -367,6 +368,35 @@ versionRange = "[2,)"
                 self.assertEqual(source["input_evidence"]["filename"], "reviewed-recovered-source.zip")
                 self.assertEqual(source["official_release_lookup"]["status"], "not_found_on_modrinth")
                 self.assertEqual(source["verification"], {"build": "not_run", "game_test": "not_run"})
+                source_zip = owner.get(f"{source_inspection}/source")
+                self.assertEqual(source_zip.status_code, 200)
+                self.assertEqual(source_zip.content, result.content)
+                self.assertEqual(outsider.get(f"{source_inspection}/source").status_code, 404)
+                if os.getenv("SOURCE_BUILD_ENABLED", "").lower() == "true":
+                    build_path = f"{source_inspection}/source/build"
+                    reviewed = {"reviewed": True, "source_sha256": source["input_evidence"]["sha256"]}
+                    self.assertEqual(outsider.post(build_path, json=reviewed).status_code, 404)
+                    self.assertEqual(owner.post(build_path, json=reviewed, headers={"Origin": "https://other.example"}).status_code, 403)
+                    self.assertEqual(owner.post(build_path, json={**reviewed, "reviewed": False}).status_code, 422)
+                    self.assertEqual(owner.post(build_path, json={**reviewed, "source_sha256": "0" * 64}).status_code, 409)
+                    queued = owner.post(build_path, json=reviewed)
+                    self.assertEqual(queued.status_code, 202, queued.text)
+                    build_job = queued.json()
+                    build_id = build_job["id"]
+                    self.assertNotEqual(build_job["upload_id"], source_job["upload_id"])
+                    self.assertEqual(self.wait(owner, build_id)["status"], "completed")
+                    build_report = owner.get(f"inspections/{build_id}/report").json()
+                    self.assertEqual(build_report["verification"], {"build": "passed", "game_test": "not_run"}, build_report.get("build_detail"))
+                    self.assertEqual(build_report["input_evidence"]["sha256"], reviewed["source_sha256"])
+                    self.assertEqual(owner.get(source_path).json()["verification"], {"build": "not_run", "game_test": "not_run"})
+                    candidate_path = f"inspections/{build_id}/candidate"
+                    self.assertEqual(outsider.get(candidate_path).status_code, 404)
+                    candidate = owner.get(candidate_path)
+                    self.assertEqual(candidate.status_code, 200)
+                    self.assertEqual(sha256(candidate.content).hexdigest(), build_report["candidate"]["sha256"])
+                    with ZipFile(BytesIO(candidate.content)) as jar:
+                        self.assertIn(b"candidateprobe", jar.read("example/CandidateProbe.class"))
+                    self.assertEqual(owner.delete(f"uploads/{build_job['upload_id']}").status_code, 202)
                 self.assertEqual(owner.delete(f"uploads/{job['upload_id']}").status_code, 202)
                 self.assertEqual(owner.get(endpoint).status_code, 404)
                 self.assertEqual(owner.post(analysis_endpoint).status_code, 404)
