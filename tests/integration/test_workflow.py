@@ -13,7 +13,7 @@ from botocore.exceptions import ClientError
 import httpx
 from sqlalchemy import func, select, update
 
-from candidate_fixture import candidate_zip
+from candidate_fixture import MANIFEST as CANDIDATE_MANIFEST, candidate_zip
 from fixtures import FORGE, archive, header
 from modbackport import storage
 from modbackport.config import PUBLIC_ORIGIN, UPLOAD_LIMIT
@@ -280,6 +280,28 @@ mandatory = false
                     sleep(0.2)
                 else:
                     self.fail("Candidate remained in private storage after deletion")
+
+        manifest = CANDIDATE_MANIFEST + b"""
+[[dependencies.candidateprobe]]
+modId = "library_beta"
+mandatory = true
+versionRange = "[1,)"
+[[dependencies.candidateprobe]]
+modId = "library_alpha"
+mandatory = true
+versionRange = "[2,)"
+"""
+        response = owner.post(
+            "inspections", data={"project": "other", "build_reviewed": "true"},
+            files={"jar": ("needs-dependencies.zip", candidate_zip(manifest=manifest), "application/zip")},
+        )
+        self.assertEqual(response.status_code, 202, response.text)
+        job_id = response.json()["id"]
+        self.assertEqual(self.wait(owner, job_id)["status"], "completed")
+        report = owner.get(f"inspections/{job_id}/report").json()
+        self.assertEqual(report["verification"], {"build": "not_run", "game_test": "not_run"})
+        self.assertIn("(library_alpha, library_beta)", report["build_detail"])
+        self.assertEqual(owner.get(f"inspections/{job_id}/candidate").status_code, 404)
 
     @unittest.skipUnless(os.getenv("SOURCE_RECOVERY_ENABLED", "").lower() == "true", "source recovery is disabled")
     def test_private_jar_source_recovery(self):

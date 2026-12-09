@@ -74,6 +74,7 @@ def validate_manifest(raw: bytes) -> None:
     dependencies = manifest.get("dependencies", {})
     if not isinstance(dependencies, dict) or dependencies.keys() - owners:
         raise BuildProblem("Check the mod IDs in the dependency tables in META-INF/mods.toml.")
+    external_dependencies = set()
     for entries in dependencies.values():
         if not isinstance(entries, list):
             raise BuildProblem("Use Forge 37 dependency tables in META-INF/mods.toml.")
@@ -84,7 +85,16 @@ def validate_manifest(raw: bytes) -> None:
             if identifier in ("minecraft", "forge"):
                 require_target(identifier, dep.get("versionRange"), {"minecraft": "1.17.1", "forge": "37.1.1"}[identifier])
             elif identifier not in owners and dep["mandatory"]:
-                raise BuildProblem(f"Required dependency {identifier} is outside the trusted Forge classpath.")
+                external_dependencies.add(identifier)
+    if external_dependencies:
+        shown = ", ".join(sorted(external_dependencies)[:8])
+        remaining = len(external_dependencies) - 8
+        if remaining > 0:
+            shown += f" and {remaining} more"
+        raise BuildProblem(
+            f"This project needs external Forge mods ({shown}). Find Forge 1.17.1 releases for them. "
+            "The isolated builder currently supports projects whose required mods are in the source ZIP or the trusted toolchain."
+        )
 
 
 def stage(data: bytes, work: Path) -> tuple[list[Path], Path]:

@@ -54,11 +54,11 @@ SOFTWARE.
 RESOURCE = b"candidate test resource\n"
 
 
-def candidate_zip(pack_metadata: bytes | None = None):
+def candidate_zip(pack_metadata: bytes | None = None, *, manifest: bytes = MANIFEST):
     root = "candidate-probe/"
     entries = {
         root + "src/main/java/example/CandidateProbe.java": JAVA,
-        root + "src/main/resources/META-INF/mods.toml": MANIFEST,
+        root + "src/main/resources/META-INF/mods.toml": manifest,
         root + "src/main/resources/assets/candidateprobe/test.txt": RESOURCE,
         root + "LICENSE.txt": NOTICE,
         root + "build.gradle": b'throw new GradleException("Uploaded scripts must not run")',

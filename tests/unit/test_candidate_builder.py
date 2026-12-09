@@ -49,10 +49,22 @@ class CandidateSourceTest(unittest.TestCase):
             (MANIFEST.replace(b"[37,38)", b"[47,)"), "excludes 37"),
             (MANIFEST.replace(b'license = "MIT"\n', b""), "Declare the licence"),
             (MANIFEST.replace(b'version = "1"', b'version = "${version}"'), "Gradle placeholders"),
-            (MANIFEST.replace(b'"minecraft"', b'"externalmod"'), "Required dependency externalmod"),
+            (MANIFEST.replace(b'"minecraft"', b'"externalmod"'), r"external Forge mods \(externalmod\)"),
         ):
             with self.subTest(message=message), self.assertRaisesRegex(BuildProblem, message):
                 self.stage(source_zip(manifest))
+
+    def test_names_required_external_mods_with_a_bounded_summary(self):
+        entries = [f"library{i:02}" for i in range(10)]
+        rows = [f'[[dependencies.testmod]]\nmodId = "{name}"\nmandatory = true\n' for name in reversed(entries)]
+        rows += ['[[dependencies.testmod]]\nmodId = "library00"\nmandatory = true\n']
+        rows += ['[[dependencies.testmod]]\nmodId = "optionalmod"\nmandatory = false\n']
+        manifest = MANIFEST + "".join(rows).encode()
+        with self.assertRaises(BuildProblem) as failure:
+            self.stage(source_zip(manifest))
+        self.assertFalse(failure.exception.failed)
+        self.assertIn(f"({', '.join(entries[:8])} and 2 more)", str(failure.exception))
+        self.assertNotIn("optionalmod", str(failure.exception))
 
     def test_module_loader_and_hooks_blockers(self):
         for path, message in (
