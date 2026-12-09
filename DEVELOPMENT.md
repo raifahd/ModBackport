@@ -63,6 +63,6 @@ The web image uses `npm ci` with `apps/web/package-lock.json`. The Python image 
 
 ## Source analysis and backport milestones
 
-1. **Source and API analysis.** The [local source analyzer](services/source-analysis/README.md) checks explicitly named Java types, selected static references and calls on certain explicitly typed objects using an index from the trusted Forge classpath. Remaining work includes private source intake, licence and dependency evidence, and full type and member resolution.
+1. **Source and API analysis.** The [local source analyzer](services/source-analysis/README.md) checks explicitly named Java types, selected static references and calls on certain explicitly typed objects using an index from the trusted Forge classpath. Source ZIPs can also go through the private dashboard when the source parser is enabled. The optional Forge job tests that upload and report access against the real Forge target. Remaining work includes licence and dependency evidence and full type and member resolution.
 2. **Reviewed patches and builds.** Produce source diffs with evidence, require review and compile in a disposable Java 16 ForgeGradle worker. Gate backports on an existing official release check and a recorded licence review.
 3. **Runtime verification.** Run applicable isolated server and client smoke tests against built artefacts and record explicit outcomes. Evaluate experimental decompilation separately after licence and security review.

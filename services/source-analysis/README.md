@@ -1,6 +1,6 @@
 # Forge 1.17.1 source analysis
 
-The command-line tool reads local Java source and reports missing Minecraft or Forge class names, method calls, and fields against the Forge 1.17.1 development classpath. Each finding includes a relative file name, a line and a column. Use source you are authorized to inspect. The public dashboard still accepts JAR inspections only.
+The command-line tool reads local Java source and reports missing Minecraft or Forge class names, method calls, and fields against the Forge 1.17.1 development classpath. Each finding includes a relative file name, a line and a column. Use source you are authorized to inspect. The dashboard accepts source ZIPs when the isolated source parser is installed and enabled.
 
 ## Build and run
 
@@ -27,9 +27,21 @@ java -Xmx256m -jar services/source-analysis/target/source-analysis.jar scan \
 
 The scanner parses Java syntax through Java 21. It checks explicit imports, fully qualified type and annotation names, and selected method and field references. For object calls, it uses the declared type of a method or constructor parameter, a cast, or a direct construction. Method checks use the method name and argument count, including variable-length argument lists. The scanner skips member checks when it cannot establish the type or when the target index lacks information about a parent type. It reports files it could not parse and includes up to 1,000 findings. The report also carries the total finding count. A missing type means the name is absent from the index under Mojang's official names. Source using different names needs to be remapped first.
 
-ZIP inputs are limited to 32 MiB and 12,000 entries. The scanner accepts up to 3,000 Java files, totaling at most 32 MiB when expanded, and skips individual Java files over 1 MiB. It rejects unsafe archive paths, duplicate paths, and excessive expansion. Source ZIPs are read locally by the tool. The website upload flow remains a later step.
+ZIP inputs are limited to 32 MiB and 12,000 entries. The scanner accepts up to 3,000 Java files, totaling at most 32 MiB when expanded, and skips individual Java files over 1 MiB. It rejects unsafe archive paths, duplicate paths, and excessive expansion. The website uses the same ZIP limits in its isolated source worker.
 
 Local variable type resolution, inferred receiver types, argument type matching, access permissions, wildcard imports, and third-party dependency checks remain outside this scan. Rebuild an older index with the Forge fixture’s Java 16 to enable the newer member checks. The scan never invokes an uploaded build script or executes the source. A clean report still needs a build and gameplay testing. GitHub can check the analyzer against the real Forge target through the optional Forge smoke run.
+
+## Enable private source uploads
+
+Run these commands from the project root after packaging the analyzer and building the trusted Forge image above.
+
+```sh
+sh infra/forge/build-source-parser.sh
+docker compose --profile image-only build parser-image
+SOURCE_ANALYSIS_ENABLED=true docker compose up --build --wait
+```
+
+Set `SOURCE_ANALYSIS_ENABLED=true` in your local `.env` to keep the setting for later starts. In the dashboard, select **Analyze Java source**, attach a **Java source ZIP**, and click **Analyze source**. The report stays with that private upload and is removed when you delete the upload. The ZIP and its hash stay out of Modrinth lookups.
 
 - [ForgeGradle development setup](https://docs.minecraftforge.net/en/fg-5.x/gettingstarted/)
 - [JavaParser](https://github.com/javaparser/javaparser)

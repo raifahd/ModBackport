@@ -105,6 +105,29 @@ class Workflow(unittest.TestCase):
         })
         self.assertEqual(report["official_release_lookup"]["reason"], "project_not_specified")
 
+    @unittest.skipUnless(os.getenv("SOURCE_ANALYSIS_ENABLED", "").lower() == "true", "source parser is disabled")
+    def test_private_source_zip_workflow(self):
+        owner, outsider = self.client(), self.client()
+        self.register(owner)
+        self.register(outsider)
+        line = b"class Probe { void check(MinecraftForge forge) { forge.modbackportMissingInstanceProbe(); } }"
+        fixture = archive({"src/main/java/Probe.java": b"import net.minecraftforge.common.MinecraftForge;\n" + line})
+        response = owner.post("inspections", files={"jar": ("mod-source.zip", fixture, "application/zip")})
+        self.assertEqual(response.status_code, 202, response.text)
+        job_id = response.json()["id"]
+        self.assertEqual(self.wait(owner, job_id)["status"], "completed")
+        self.assertEqual(outsider.get(f"inspections/{job_id}/report").status_code, 404)
+        report = owner.get(f"inspections/{job_id}/report").json()
+        self.assertEqual(report["source_analysis"]["parsedFiles"], 1)
+        self.assertEqual(report["source_analysis"]["findings"], [{
+            "file": "src/main/java/Probe.java",
+            "line": 2,
+            "column": line.index(b"modbackportMissingInstanceProbe") + 1,
+            "code": "target_instance_method_missing",
+            "symbol": "net.minecraftforge.common.MinecraftForge.modbackportMissingInstanceProbe",
+        }])
+        self.assertEqual(report["verification"], {"build": "not_run", "game_test": "not_run"})
+
     def test_expired_session_bad_credentials_and_origin(self):
         owner = self.client()
         uid, credentials = self.register(owner)

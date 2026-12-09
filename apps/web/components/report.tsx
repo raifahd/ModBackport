@@ -1,4 +1,4 @@
-import type { Report } from "@/lib/api";
+import type { JarReport } from "@/lib/api";
 
 const lookupText = {
   found: "Versions listed for Forge 1.17.1",
@@ -11,7 +11,7 @@ function list(values: string[]) {
   return values.join(", ") || "No declaration found";
 }
 
-export function ReportView({ report }: { report: Report }) {
+export function ReportView({ report }: { report: JarReport }) {
   const { input_evidence: input, metadata, official_release_lookup: lookup, verification } = report;
   const blockers = report.findings.filter((finding) => finding.severity === "error");
   const lookupSkipped = lookup.reason === "project_not_specified";

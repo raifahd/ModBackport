@@ -327,7 +327,15 @@
             "content": {
               "application/json": {
                 "schema": {
-                  "$ref": "#/components/schemas/CompatibilityReport"
+                  "anyOf": [
+                    {
+                      "$ref": "#/components/schemas/CompatibilityReport"
+                    },
+                    {
+                      "$ref": "#/components/schemas/SourceCompatibilityReport"
+                    }
+                  ],
+                  "title": "Response Report V1 Inspections  Job Id  Report Get"
                 }
               }
             }
@@ -1199,6 +1207,133 @@
           "name"
         ],
         "title": "Mod"
+      },
+      "SourceAnalysis": {
+        "properties": {
+          "schemaVersion": {
+            "type": "integer",
+            "const": 1,
+            "title": "Schemaversion"
+          },
+          "minecraft": {
+            "type": "string",
+            "const": "1.17.1",
+            "title": "Minecraft"
+          },
+          "forge": {
+            "type": "string",
+            "const": "37.1.1",
+            "title": "Forge"
+          },
+          "mappings": {
+            "type": "string",
+            "const": "official",
+            "title": "Mappings"
+          },
+          "parsedFiles": {
+            "type": "integer",
+            "title": "Parsedfiles"
+          },
+          "unparsedFiles": {
+            "type": "integer",
+            "title": "Unparsedfiles"
+          },
+          "findingCount": {
+            "type": "integer",
+            "title": "Findingcount"
+          },
+          "findings": {
+            "items": {
+              "$ref": "#/components/schemas/SourceFinding"
+            },
+            "type": "array",
+            "title": "Findings"
+          },
+          "limitations": {
+            "items": {
+              "type": "string"
+            },
+            "type": "array",
+            "title": "Limitations"
+          }
+        },
+        "type": "object",
+        "required": [
+          "schemaVersion",
+          "minecraft",
+          "forge",
+          "mappings",
+          "parsedFiles",
+          "unparsedFiles",
+          "findingCount",
+          "findings",
+          "limitations"
+        ],
+        "title": "SourceAnalysis"
+      },
+      "SourceCompatibilityReport": {
+        "properties": {
+          "schema_version": {
+            "type": "integer",
+            "const": 1,
+            "title": "Schema Version",
+            "default": 1
+          },
+          "target": {
+            "$ref": "#/components/schemas/Target"
+          },
+          "input_evidence": {
+            "$ref": "#/components/schemas/InputEvidence"
+          },
+          "source_analysis": {
+            "$ref": "#/components/schemas/SourceAnalysis"
+          },
+          "verification": {
+            "$ref": "#/components/schemas/Verification"
+          }
+        },
+        "type": "object",
+        "required": [
+          "schema_version",
+          "target",
+          "input_evidence",
+          "source_analysis",
+          "verification"
+        ],
+        "title": "SourceCompatibilityReport"
+      },
+      "SourceFinding": {
+        "properties": {
+          "file": {
+            "type": "string",
+            "title": "File"
+          },
+          "line": {
+            "type": "integer",
+            "title": "Line"
+          },
+          "column": {
+            "type": "integer",
+            "title": "Column"
+          },
+          "code": {
+            "type": "string",
+            "title": "Code"
+          },
+          "symbol": {
+            "type": "string",
+            "title": "Symbol"
+          }
+        },
+        "type": "object",
+        "required": [
+          "file",
+          "line",
+          "column",
+          "code",
+          "symbol"
+        ],
+        "title": "SourceFinding"
       },
       "Target": {
         "properties": {

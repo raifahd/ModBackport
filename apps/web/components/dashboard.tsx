@@ -5,11 +5,12 @@ import { useCallback, useEffect, useState } from "react";
 import { Button, buttonClass } from "@/components/ui/button";
 import { api, ApiError, message, type Job, type JobEvent, type JobPage, type Report } from "@/lib/api";
 import { ReportView } from "./report";
+import { SourceReportView } from "./source-report";
 import { UploadForm } from "./upload-form";
 
 const active = (job: Job) => ["queued", "running", "retrying"].includes(job.status);
 
-export function Dashboard() {
+export function Dashboard({ sourceAnalysisEnabled }: { sourceAnalysisEnabled: boolean }) {
   const [history, setHistory] = useState<JobPage>();
   const [selected, setSelected] = useState<string>();
   const [error, setError] = useState("");
@@ -42,7 +43,7 @@ export function Dashboard() {
   if (!history) return error ? <div className="stack"><p role="alert" className="alert">{error}</p><div><Button onClick={refresh}>Try again</Button></div></div> : <p role="status" className="muted">Loading your inspections…</p>;
   return <div className="dashboard">
     <aside className="stack">
-      <UploadForm onCreate={(job) => { setSelected(job.id); void refresh(); }} />
+      <UploadForm sourceAnalysisEnabled={sourceAnalysisEnabled} onCreate={(job) => { setSelected(job.id); void refresh(); }} />
       <section className="panel">
         <h2>Inspection history</h2>
         {history.items.length === 0 && <p className="muted">Your inspections will appear here.</p>}
@@ -68,6 +69,8 @@ const failureMessages: Record<string, string> = {
   archive_entry_limit: "The JAR has too many archive entries.",
   archive_expansion_limit: "The JAR exceeds the allowed decompressed size or compression ratio.",
   invalid_archive: "The JAR is malformed or incomplete.",
+  invalid_source_archive: "This ZIP could not be read. Check that it contains Java source and stays within the archive limits.",
+  archive_size_limit: "The archive exceeds the size limit.",
   unsafe_archive_entry: "The JAR contains an unsafe or duplicate entry.",
   unsupported_archive_entry: "The JAR contains an encrypted entry or an unsupported compression format.",
   metadata_size_limit: "An archive metadata file exceeds the size limit.",
@@ -130,6 +133,6 @@ function Inspection({ id, onStatus, onDelete }: { id: string; onStatus: (job: Jo
       {events.length > 0 && <details open><summary>Inspection log</summary><ul>{events.map((event) => <li key={event.sequence}>{event.message}</li>)}</ul></details>}
       {job && <div><Button variant="secondary" onClick={remove} disabled={deleting}>{deleting ? "Deleting…" : "Delete upload"}</Button></div>}
     </section>
-    {report && <ReportView report={report} />}
+    {report && ("source_analysis" in report ? <SourceReportView report={report} /> : <ReportView report={report} />)}
   </div>;
 }

@@ -203,3 +203,22 @@ jobs:
               ("target_instance_method_missing", "net.minecraftforge.common.MinecraftForge.modbackportMissingInstanceProbe"),
           ], probe
           PYTHON
+      - name: Verify a private source upload reaches the real analyzer
+        env:
+          COMPOSE_PROJECT_NAME: modbackport-source-test
+          COMPOSE_FILE: compose.yaml:infra/compose/test.yaml
+          SOURCE_ANALYSIS_ENABLED: 'true'
+        run: |
+          export DOCKER_SOCKET_GID="$(stat -c '%g' /var/run/docker.sock)"
+          sh infra/forge/build-source-parser.sh "$RUNNER_TEMP/modbackport-source-analysis/source-analysis.jar"
+          docker compose --profile image-only build parser-image
+          docker compose up -d --build --wait --wait-timeout 180 api worker dispatcher mock-modrinth
+          docker compose --profile test run --rm --entrypoint python integration \
+            -m unittest integration.test_workflow.Workflow.test_private_source_zip_workflow -v
+      - name: Stop the source test services
+        if: always()
+        env:
+          COMPOSE_PROJECT_NAME: modbackport-source-test
+          COMPOSE_FILE: compose.yaml:infra/compose/test.yaml
+          SOURCE_ANALYSIS_ENABLED: 'true'
+        run: docker compose down --volumes

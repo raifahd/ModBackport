@@ -1,9 +1,10 @@
+from io import BytesIO
 import subprocess
 import sys
 import unittest
-from unittest.mock import patch
+from unittest.mock import Mock, patch
 
-from processor.launcher import exchange
+from processor.launcher import exchange, handle
 
 
 class LauncherTests(unittest.TestCase):
@@ -22,3 +23,13 @@ class LauncherTests(unittest.TestCase):
         ) as process:
             with patch("processor.launcher.OUTPUT", 100), self.assertRaisesRegex(ValueError, "output_limit"):
                 exchange(process, b"")
+
+    def test_socket_separates_source_requests_from_jar_requests(self):
+        for marker, source in ((b"", False), (b"S", True)):
+            with self.subTest(source=source):
+                connection = Mock()
+                connection.makefile.return_value = BytesIO(marker + b"PKfixture")
+                with patch("processor.launcher.run_parser", return_value=b'{"answer":true}') as parse:
+                    handle(connection)
+                    parse.assert_called_once_with(b"PKfixture", source=source)
+                    connection.sendall.assert_called_once_with(b'{"answer":true}')

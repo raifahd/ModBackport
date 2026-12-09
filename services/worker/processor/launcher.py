@@ -1,4 +1,4 @@
-"""Local IPC broker for one fixed sandbox command. Input bytes are the entire protocol."""
+"""Local IPC broker that selects one of two fixed sandbox images."""
 import json
 import os
 import selectors
@@ -10,22 +10,31 @@ from uuid import uuid4
 LIMIT = 32 * 1024 * 1024
 OUTPUT = 1024 * 1024
 PATH = "/ipc/parser.sock"
+SOURCE_ENABLED = os.environ.get("SOURCE_ANALYSIS_ENABLED", "false").lower() == "true"
 LABEL = "com.modbackport.parser=" + os.environ.get("COMPOSE_PROJECT", "modbackport")
 
 
-def run_parser(data: bytes) -> bytes:
+def run_parser(data: bytes, *, source: bool = False) -> bytes:
+    if source and not SOURCE_ENABLED:
+        raise RuntimeError("source_parser_unavailable")
     name = f"modbackport-parser-{uuid4().hex}"
     command = [
         "docker", "run", "--pull=never", "--rm", "--name", name, "--label", LABEL, "-i",
         "--network=none", "--read-only", "--cap-drop=ALL",
         "--security-opt=no-new-privileges", "--user=10002:10002",
-        "--memory=128m", "--memory-swap=128m", "--cpus=0.5", "--pids-limit=24",
-        "--log-driver=none", "modbackport-parser:local",
+        "--log-driver=none",
     ]
+    if source:
+        command.extend([
+            "--memory=512m", "--memory-swap=512m", "--cpus=1", "--pids-limit=48",
+            "--tmpfs=/tmp:rw,nosuid,nodev,noexec,size=40m,mode=1777", "modbackport-source-parser:local",
+        ])
+    else:
+        command.extend(["--memory=128m", "--memory-swap=128m", "--cpus=0.5", "--pids-limit=24", "modbackport-parser:local"])
     try:
         with subprocess.Popen(command, stdin=subprocess.PIPE, stdout=subprocess.PIPE, stderr=subprocess.DEVNULL) as process:
             try:
-                output = exchange(process, data)
+                output = exchange(process, data, timeout=28 if source else 20)
                 if process.wait(timeout=1) == 0 and output:
                     return output
             finally:
@@ -36,9 +45,9 @@ def run_parser(data: bytes) -> bytes:
     raise RuntimeError("parser_unavailable")
 
 
-def exchange(process: subprocess.Popen[bytes], data: bytes) -> bytes:
+def exchange(process: subprocess.Popen[bytes], data: bytes, *, timeout: int = 20) -> bytes:
     assert process.stdin is not None and process.stdout is not None
-    deadline = monotonic() + 20
+    deadline = monotonic() + timeout
     remaining = memoryview(data)
     output = bytearray()
     with selectors.DefaultSelector() as selector:
@@ -76,10 +85,13 @@ def exchange(process: subprocess.Popen[bytes], data: bytes) -> bytes:
 def handle(connection: socket.socket) -> None:
     connection.settimeout(8)
     with connection.makefile("rb") as request:
-        data = request.read(LIMIT + 1)
+        marker = request.read(1)
+        source = marker == b"S"
+        prefix = b"" if source else marker
+        data = prefix + request.read(LIMIT + 1 - len(prefix))
         if len(data) > LIMIT:
             raise ValueError("input_limit")
-    connection.sendall(run_parser(data))
+    connection.sendall(run_parser(data, source=source))
 
 
 def main() -> None:

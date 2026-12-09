@@ -5,7 +5,9 @@ export type Job = components["schemas"]["JobView"];
 export type JobPage = components["schemas"]["JobPage"];
 export type JobCreated = components["schemas"]["JobCreated"];
 export type JobEvent = components["schemas"]["EventView"];
-export type Report = components["schemas"]["CompatibilityReport"];
+export type JarReport = components["schemas"]["CompatibilityReport"];
+export type SourceReport = components["schemas"]["SourceCompatibilityReport"];
+export type Report = JarReport | SourceReport;
 export type Lookup = components["schemas"]["Lookup"];
 
 export class ApiError extends Error {

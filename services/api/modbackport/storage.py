@@ -22,8 +22,8 @@ def client():
     )
 
 
-def put(key: str, stream: BinaryIO, size: int) -> None:
-    client().put_object(Bucket=BUCKET, Key=key, Body=stream, ContentLength=size, ContentType="application/java-archive")
+def put(key: str, stream: BinaryIO, size: int, *, media_type: str = "application/java-archive") -> None:
+    client().put_object(Bucket=BUCKET, Key=key, Body=stream, ContentLength=size, ContentType=media_type)
 
 
 def delete(key: str) -> None:

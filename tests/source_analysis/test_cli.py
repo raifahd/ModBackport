@@ -271,3 +271,18 @@ class Instances {
         too_many = self.run_tool("scan", self.index, archive, check=False)
         self.assertEqual(too_many.returncode, 1)
         self.assertIn("too many entries", too_many.stderr)
+
+    def test_worker_reads_source_from_stdin(self):
+        self.build_index()
+        archive = self.root / "source.zip"
+        with ZipFile(archive, "w") as output:
+            output.writestr("pkg/Probe.java", "import net.minecraft.world.level.Level; class Probe { void check(Level level) { level.removedCall(); } }")
+        worker = [*self.command, "scan-stdin", str(self.index)]
+        result = subprocess.run(worker, input=archive.read_bytes(), capture_output=True, check=True, timeout=20)
+        envelope = json.loads(result.stdout)
+        report = envelope["source_analysis"]
+        self.assertEqual(report["parsedFiles"], 1)
+        self.assertEqual(report["findings"][0]["file"], "pkg/Probe.java")
+        self.assertEqual(report["findings"][0]["code"], "target_instance_method_missing")
+        malformed = subprocess.run(worker, input=b"not a zip", capture_output=True, check=True, timeout=20)
+        self.assertEqual(json.loads(malformed.stdout), {"invalid": "invalid_source_archive"})

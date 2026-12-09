@@ -18,7 +18,7 @@ final class SourceFiles implements AutoCloseable {
     static final int MAX_FILE_BYTES = 1024 * 1024;
     private static final int MAX_JAVA_FILES = 3000;
     private static final int MAX_ARCHIVE_ENTRIES = 12000;
-    private static final long MAX_INPUT_BYTES = 32L * MAX_FILE_BYTES;
+    static final long MAX_INPUT_BYTES = 32L * MAX_FILE_BYTES;
     private static final long MAX_EXPANSION_RATIO = 200;
 
     @FunctionalInterface

@@ -12,9 +12,10 @@ from modbackport.jobs import event, retry, transition
 from modbackport.models import Job, Report, Upload
 from modbackport.modrinth import lookup
 from modcontracts.report import CompatibilityReport, InputEvidence
+from modcontracts.source_report import SourceCompatibilityReport
 from .archive import InvalidArchive
 from .reporting import build_report
-from .sandbox import inspect
+from .sandbox import inspect, inspect_source
 
 log = logging.getLogger(__name__)
 app = Celery("modbackport", broker=REDIS_URL)
@@ -47,12 +48,12 @@ def claim(job_id: UUID, attempt: int) -> Claim | None:
         if job.status not in ("queued", "retrying") or job.attempt + 1 != attempt:
             return None
         job.attempt = attempt
-        transition(job, "running", "inspecting_archive")
+        transition(job, "running", "reading_source" if upload.filename.lower().endswith(".zip") else "inspecting_archive")
         event(db, job, "inspection_started", "Inspection worker claimed the job.")
         return Claim(upload.id, upload.object_key, InputEvidence(filename=upload.filename, size=upload.size, sha256=upload.sha256), job.project, job.hash_consent)
 
 
-def update_job(job_id: UUID, attempt: int, upload_id: UUID, *, result: CompatibilityReport | None = None, invalid: str | None = None, transient: bool = False) -> bool:
+def update_job(job_id: UUID, attempt: int, upload_id: UUID, *, result: CompatibilityReport | SourceCompatibilityReport | None = None, invalid: str | None = None, transient: bool = False) -> bool:
     with Session.begin() as db:
         upload = db.get(Upload, upload_id, with_for_update={"read": True})
         if not upload or upload.state != "ready" or upload.expires_at <= now():
@@ -96,6 +97,11 @@ def run(job_id: str, attempt: int) -> None:
         return
     try:
         data = read_input(claimed)
+        if claimed.input.filename.lower().endswith(".zip"):
+            analysis = inspect_source(data)
+            result = SourceCompatibilityReport(input_evidence=claimed.input, source_analysis=analysis)
+            update_job(identifier, attempt, claimed.upload_id, result=result)
+            return
         metadata = inspect(data)
         if not update_job(identifier, attempt, claimed.upload_id):
             return

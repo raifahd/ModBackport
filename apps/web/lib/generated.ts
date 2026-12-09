@@ -470,6 +470,65 @@ export interface components {
             /** Name */
             name: string | null;
         };
+        /** SourceAnalysis */
+        SourceAnalysis: {
+            /**
+             * Schemaversion
+             * @constant
+             */
+            schemaVersion: 1;
+            /**
+             * Minecraft
+             * @constant
+             */
+            minecraft: "1.17.1";
+            /**
+             * Forge
+             * @constant
+             */
+            forge: "37.1.1";
+            /**
+             * Mappings
+             * @constant
+             */
+            mappings: "official";
+            /** Parsedfiles */
+            parsedFiles: number;
+            /** Unparsedfiles */
+            unparsedFiles: number;
+            /** Findingcount */
+            findingCount: number;
+            /** Findings */
+            findings: components["schemas"]["SourceFinding"][];
+            /** Limitations */
+            limitations: string[];
+        };
+        /** SourceCompatibilityReport */
+        SourceCompatibilityReport: {
+            /**
+             * Schema Version
+             * @default 1
+             * @constant
+             */
+            schema_version: 1;
+            target: components["schemas"]["Target"];
+            input_evidence: components["schemas"]["InputEvidence"];
+            source_analysis: components["schemas"]["SourceAnalysis"];
+            verification: components["schemas"]["Verification"];
+        };
+        /** SourceFinding */
+        SourceFinding: {
+            /** File */
+            file: string;
+            /** Line */
+            line: number;
+            /** Column */
+            column: number;
+            /** Code */
+            code: string;
+            /** Symbol */
+            symbol: string;
+        };
         /** Target */
         Target: {
             /**
@@ -792,7 +851,7 @@ export interface operations {
                     [name: string]: unknown;
                 };
                 content: {
-                    "application/json": components["schemas"]["CompatibilityReport"];
+                    "application/json": components["schemas"]["CompatibilityReport"] | components["schemas"]["SourceCompatibilityReport"];
                 };
             };
             /** @description Validation Error */

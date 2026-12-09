@@ -13,9 +13,10 @@ from starlette.datastructures import UploadFile
 from starlette.formparsers import MultiPartException
 
 from modcontracts.report import CompatibilityReport
+from modcontracts.source_report import SourceCompatibilityReport
 from . import storage
 from .auth import Owner, origin, rate_limit
-from .config import RETENTION_DAYS, UPLOAD_LIMIT
+from .config import RETENTION_DAYS, SOURCE_ANALYSIS_ENABLED, UPLOAD_LIMIT
 from .db import Session, now
 from .errors import ApiError
 from .jobs import EventView, JobPage, JobView, event
@@ -37,15 +38,20 @@ def missing() -> ApiError:
 
 def intake(owner: UUID, filename: str, stream: BinaryIO, project: str | None, consent: bool) -> JobCreated:
     filename = re.sub(r"[\x00-\x1f\x7f]", "", filename.replace("\\", "/").rsplit("/", 1)[-1])[-255:]
-    if not filename.lower().endswith(".jar") or stream.read(4) != b"PK\x03\x04":
-        raise ApiError(415, "unsupported_archive", "Choose a JAR archive containing at least one entry.")
+    source_upload = filename.lower().endswith(".zip")
+    if source_upload and not SOURCE_ANALYSIS_ENABLED:
+        raise ApiError(503, "source_analysis_unavailable", "Source ZIP analysis is unavailable on this installation.")
+    if source_upload and (project or consent):
+        raise ApiError(422, "source_lookup_unsupported", "Source ZIPs do not support Modrinth lookups.")
+    if not (source_upload or filename.lower().endswith(".jar")) or stream.read(4) != b"PK\x03\x04":
+        raise ApiError(415, "unsupported_archive", "Choose a JAR or source ZIP containing at least one entry.")
     stream.seek(0)
     size = 0
     digest = sha256()
     while block := stream.read(1024 * 1024):
         size += len(block)
         if size > UPLOAD_LIMIT:
-            raise ApiError(413, "upload_too_large", "The JAR exceeds the upload limit.")
+            raise ApiError(413, "upload_too_large", "The archive exceeds the upload limit.")
         digest.update(block)
     stream.seek(0)
     upload_id = uuid4()
@@ -53,7 +59,7 @@ def intake(owner: UUID, filename: str, stream: BinaryIO, project: str | None, co
     with Session.begin() as db:
         db.add(Upload(id=upload_id, owner_id=owner, object_key=key, filename=filename, size=size, sha256=digest.hexdigest(), state="staged", expires_at=now() + timedelta(hours=1)))
     try:
-        storage.put(key, stream, size)
+        storage.put(key, stream, size, media_type="application/zip" if source_upload else "application/java-archive")
     except (BotoCoreError, ClientError):
         raise ApiError(503, "storage_unavailable", "The private upload could not be stored. Try again shortly.") from None
     with Session.begin() as db:
@@ -103,12 +109,12 @@ async def create(request: Request, owner: Owner) -> JobCreated:
     if length.isdigit() and len(length) < 20 and int(length) > MULTIPART_LIMIT:
         raise ApiError(413, "upload_too_large", "The upload exceeds the request limit.")
     if not request.headers.get("content-type", "").lower().startswith("multipart/form-data;"):
-        raise ApiError(415, "unsupported_media", "Send a multipart JAR upload.")
+        raise ApiError(415, "unsupported_media", "Send a multipart archive upload.")
     try:
         async with request.form(max_files=1, max_fields=2, max_part_size=256) as form:
             jar, project, consent = form.get("jar"), form.get("project") or None, form.get("hash_consent", "false")
             if not isinstance(jar, UploadFile) or not jar.filename:
-                raise ApiError(422, "missing_jar", "Select a JAR file.")
+                raise ApiError(422, "missing_jar", "Select a JAR or source ZIP.")
             if project is not None and (not isinstance(project, str) or not PROJECT.fullmatch(project)):
                 raise ApiError(422, "invalid_project", "Enter a Modrinth project ID or slug.")
             if consent not in ("true", "false"):
@@ -161,13 +167,14 @@ def events(job_id: UUID, owner: Owner, after: int = Query(0, ge=0)) -> list[Even
 
 
 @router.get("/inspections/{job_id}/report")
-def report(job_id: UUID, owner: Owner) -> CompatibilityReport:
+def report(job_id: UUID, owner: Owner) -> CompatibilityReport | SourceCompatibilityReport:
     with Session() as db:
-        owned(db, owner.id, job_id)
+        _, upload = owned(db, owner.id, job_id)
         stored = db.get(Report, job_id)
         if stored is None:
             raise ApiError(409, "report_unavailable", "This inspection has no report available.")
-        return CompatibilityReport.model_validate(stored.payload)
+        model = SourceCompatibilityReport if upload.filename.lower().endswith(".zip") else CompatibilityReport
+        return model.model_validate(stored.payload)
 
 
 @router.delete("/uploads/{upload_id}", status_code=202, dependencies=[Depends(origin)])
