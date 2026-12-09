@@ -1,0 +1,115 @@
+name: Verify ModBackport
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+  workflow_dispatch:
+    inputs:
+      forge_smoke:
+        description: Also build the trusted Forge 1.17.1 test mod
+        type: boolean
+        default: false
+
+permissions:
+  contents: read
+
+jobs:
+  inspection:
+    name: Upload, inspect and read a private report
+    runs-on: ubuntu-24.04
+    timeout-minutes: 30
+    env:
+      COMPOSE_PROJECT_NAME: modbackport-test
+      COMPOSE_FILE: compose.yaml:infra/compose/test.yaml
+      JAR_TEST_FIXTURE: /tmp/modbackport-ci-test.jar
+    steps:
+      - uses: actions/checkout@v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/setup-python@v6
+        with:
+          python-version: '3.13'
+      - uses: actions/setup-node@v7
+        with:
+          node-version: '24.16.0'
+          package-manager-cache: false
+      - name: Test archive inspection and create browser fixture
+        env:
+          PYTHONPATH: services/worker:tests
+        run: |
+          python -m unittest discover -s tests/unit -v
+          python -m compileall -q services packages tests
+          python -c 'import os; from pathlib import Path; from fixtures import archive; Path(os.environ["JAR_TEST_FIXTURE"]).write_bytes(archive())'
+      - name: Check Compose configuration and start services
+        run: |
+          echo "DOCKER_SOCKET_GID=$(stat -c '%g' /var/run/docker.sock)" >> "$GITHUB_ENV"
+          export DOCKER_SOCKET_GID="$(stat -c '%g' /var/run/docker.sock)"
+          docker compose --profile test config --quiet
+          docker compose --profile image-only build parser-image
+          docker compose up --build --wait --wait-timeout 180
+      - name: Verify the API, storage, queue and mock Modrinth
+        run: |
+          docker compose --profile test run --rm integration
+          docker compose --profile test run --rm --entrypoint python integration -m unittest discover -s /tests/unit -p check_modrinth.py -v
+      - name: Install website test dependencies
+        working-directory: apps/web
+        run: |
+          if test -f package-lock.json; then
+            npm ci
+          else
+            npm install
+          fi
+          npx playwright install --with-deps chromium
+      - name: Check website types and verify regenerated API types
+        run: |
+          npm --prefix apps/web run typecheck
+          docker compose exec -T api python /app/contracts/export_openapi.py > packages/contracts/openapi.json
+          npm --prefix apps/web run contracts
+          npm --prefix apps/web run typecheck
+          mkdir -p "${RUNNER_TEMP}/modbackport-dependencies"
+          docker compose exec -T api python -m pip freeze --local > "${RUNNER_TEMP}/modbackport-dependencies/python-resolved.txt"
+          cp apps/web/package-lock.json "${RUNNER_TEMP}/modbackport-dependencies/package-lock.json"
+      - name: Verify the website in desktop and mobile browsers
+        run: npm --prefix apps/web run test:e2e
+      - name: Save generated types and resolved dependencies
+        if: success()
+        uses: actions/upload-artifact@v7
+        with:
+          name: modbackport-contracts-and-dependencies
+          path: |
+            packages/contracts/openapi.json
+            apps/web/lib/generated.ts
+            ${{ runner.temp }}/modbackport-dependencies/
+          if-no-files-found: error
+          retention-days: 7
+      - name: Save test details on failure
+        if: failure()
+        uses: actions/upload-artifact@v7
+        with:
+          name: modbackport-browser-failures
+          path: |
+            apps/web/test-results/
+            apps/web/playwright-report/
+          if-no-files-found: ignore
+          retention-days: 7
+      - name: Show service state on failure
+        if: failure()
+        run: |
+          docker compose ps --all
+          docker compose logs --no-color --tail 100 api worker dispatcher parser-launcher web
+      - name: Stop ephemeral test services
+        if: always()
+        run: docker compose down --volumes
+
+  forge:
+    name: Build the trusted Java 16 and Forge 1.17.1 test mod
+    if: github.event_name == 'workflow_dispatch' && inputs.forge_smoke
+    runs-on: ubuntu-24.04
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v7.0.1
+        with:
+          persist-credentials: false
+      - name: Verify pinned Forge build inputs and compile the fixture
+        run: docker build --progress=plain --platform linux/amd64 -t modbackport-forge-smoke infra/forge

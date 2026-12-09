@@ -55,3 +55,10 @@ Milestone one is in implementation and verification. The public release acceptan
 - The sandbox parser now chooses the appropriate entry for each class under standard Java 16 multi-release JAR lookup. It no longer counts a newer base entry when Java 16 would choose an eligible replacement. It counts the selected files with newer class formats and includes up to 20 example paths in the private report. Older reports still render without this optional evidence.
 - Updated the report model, frontend types and Java details in the dashboard. A local OpenJDK `JarFile` check configured to use Java 16 lookup selected the same fixture entries as the parser.
 - All 17 local unit tests passed using `PYTHONPATH=services/worker:tests python3 -m unittest discover -s tests/unit`. Python compilation, both Compose configurations, and the limited frontend TypeScript check passed. The Docker integration run still returned permission denied. Browser and Forge build verification are pending.
+
+## 2026-12-09 · GitHub verification
+
+- Confirmed the initial commit is on `main` and the branch tracks `origin/main`.
+- Added `.github/workflows/verify.yml` to run the parser tests, real Compose API checks, mock Modrinth tests, desktop and mobile browser tests, and generated contract checks on GitHub. The workflow includes a separately selectable trusted Forge 1.17.1 fixture build and attaches resolved dependency lists from passing runs.
+- Parsed the workflow YAML, checked every workflow shell step with `bash -n`, validated the test Compose configuration and ran `git diff --check`. All passed. The 17 local unit tests passed again.
+- The new workflow is local. The first hosted run is pending publication of the workflow. Local Docker access is still denied, and hosted checks and the Forge fixture are still unverified.
