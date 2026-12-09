@@ -342,3 +342,39 @@ class Local {
             (28, "missingInSibling"),
         ])
         self.assertTrue(all(f["code"] == "target_instance_method_missing" for f in report["findings"]))
+
+    def test_reports_declared_dependencies_and_licence_evidence(self):
+        self.build_index()
+        source_zip = self.root / "project.zip"
+        manifest = """modLoader = "javafml"
+loaderVersion = "[47,)"
+license = "All Rights Reserved"
+[[mods]]
+modId = "dragons"
+[[dependencies.dragons]]
+modId = "faunaengine"
+mandatory = true
+versionRange = "[1.3,)"
+[[dependencies.dragons]]
+modId = "optionalmod"
+mandatory = false
+"""
+        valid = "project/src/main/resources/META-INF/mods.toml"
+        malformed = "other/META-INF/neoforge.mods.toml"
+        with ZipFile(source_zip, "w") as output:
+            output.writestr("project/src/main/java/Mod.java", "class Mod {}")
+            output.writestr(valid, manifest)
+            output.writestr(malformed, "[[broken")
+            output.writestr("project/LICENSE.md", "licence body stays private")
+        result = self.run_tool("scan", self.index, source_zip)
+        report = json.loads(result.stdout)
+        summary = {finding["code"]: (finding["file"], finding["symbol"]) for finding in report["findings"]}
+        self.assertEqual(summary, {
+            "source_manifest_unreadable": (malformed, ""),
+            "source_licence_file": ("project/LICENSE.md", ""),
+            "source_licence_declaration": (valid, "All Rights Reserved"),
+            "source_dependency_required": (valid, "dragons → faunaengine [1.3,)"),
+            "source_dependency_optional": (valid, "dragons → optionalmod"),
+        })
+        self.assertNotIn("licence body stays private", result.stdout)
+        self.assertEqual(report["parsedFiles"], 1)

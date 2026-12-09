@@ -40,14 +40,14 @@ final class SourceScanner {
 
     Report scan(Path input, TargetIndex target) throws IOException {
         try (var sources = SourceFiles.open(input)) {
-            return scan(sources.files(), target);
+            return scan(sources.files(), target, SourceMetadata.inspect(sources.metadata()));
         }
     }
 
-    private Report scan(List<SourceFiles.JavaFile> sources, TargetIndex target) throws IOException {
-        var findings = new ArrayList<Finding>();
+    private Report scan(List<SourceFiles.Entry> sources, TargetIndex target, List<Finding> metadata) throws IOException {
+        var findings = new ArrayList<>(metadata);
         int unparsed = 0;
-        int findingCount = 0;
+        int findingCount = metadata.size();
         for (var source : sources) {
             String filename = source.path();
             if (source.size() > SourceFiles.MAX_FILE_BYTES) {
@@ -56,7 +56,7 @@ final class SourceScanner {
                 addFinding(findings, new Finding(filename, 1, 1, "source_file_too_large", ""));
                 continue;
             }
-            var parsed = parser.parse(new ByteArrayInputStream(source.read()), UTF_8);
+            var parsed = parser.parse(new ByteArrayInputStream(source.read(SourceFiles.MAX_FILE_BYTES)), UTF_8);
             if (!parsed.isSuccessful() || parsed.getResult().isEmpty()) {
                 unparsed++;
                 findingCount++;
@@ -78,6 +78,7 @@ final class SourceScanner {
                 : "This index does not support instance references. Rebuild it to check them.",
             "Calls are checked by name and argument count. Unresolved receiver types, argument types, access rules, wildcard imports and third-party APIs need separate analysis.",
             "Reports missing names under official mappings. Source using other mappings needs remapping first.",
+            "Dependency and licence evidence comes from source manifests and file names. Dependencies were not resolved, and permission to modify or redistribute was not verified.",
             "Compilation and gameplay were not tested."
         ));
     }

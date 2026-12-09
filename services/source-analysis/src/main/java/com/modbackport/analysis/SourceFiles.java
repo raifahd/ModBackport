@@ -26,30 +26,32 @@ final class SourceFiles implements AutoCloseable {
         InputStream open() throws IOException;
     }
 
-    record JavaFile(String path, long size, OpenStream content) {
-        byte[] read() throws IOException {
+    record Entry(String path, long size, OpenStream content) {
+        byte[] read(int limit) throws IOException {
             try (var stream = content.open()) {
-                byte[] bytes = stream.readNBytes(MAX_FILE_BYTES + 1);
-                if (bytes.length != size || bytes.length > MAX_FILE_BYTES) {
-                    throw new IOException("A Java file does not match its declared size.");
+                byte[] bytes = stream.readNBytes(limit + 1);
+                if (bytes.length != size || bytes.length > limit) {
+                    throw new IOException("A source file does not match its declared size.");
                 }
                 return bytes;
             }
         }
     }
 
-    private final List<JavaFile> files;
+    private final List<Entry> files;
+    private final List<Entry> metadata;
     private final ZipFile archive;
 
-    private SourceFiles(List<JavaFile> files, ZipFile archive) throws IOException {
-        this.files = files;
+    private SourceFiles(List<Entry> files, ZipFile archive) throws IOException {
+        this.files = files.stream().filter(file -> file.path().endsWith(".java")).toList();
+        this.metadata = files.stream().filter(file -> SourceMetadata.accepts(file.path())).toList();
         this.archive = archive;
 
-        if (files.isEmpty() || files.size() > MAX_JAVA_FILES) {
+        if (this.files.isEmpty() || this.files.size() > MAX_JAVA_FILES) {
             throw new IOException("Supply between 1 and " + MAX_JAVA_FILES + " Java source files.");
         }
         long total = 0;
-        for (JavaFile file : files) {
+        for (Entry file : this.files) {
             if (file.size() < 0 || file.size() > MAX_INPUT_BYTES - total) {
                 throw new IOException("The Java source files exceed the total size limit.");
             }
@@ -57,8 +59,12 @@ final class SourceFiles implements AutoCloseable {
         }
     }
 
-    List<JavaFile> files() {
+    List<Entry> files() {
         return files;
+    }
+
+    List<Entry> metadata() {
+        return metadata;
     }
 
     static SourceFiles open(Path input) throws IOException {
@@ -85,29 +91,37 @@ final class SourceFiles implements AutoCloseable {
         }
     }
 
-    private static List<JavaFile> directoryFiles(Path root) throws IOException {
-        List<Path> paths;
+    private static List<Entry> directoryFiles(Path root) throws IOException {
+        var files = new ArrayList<Entry>();
+        int javaCount = 0;
         try (var walk = Files.walk(root)) {
-            paths = walk.filter(path -> Files.isRegularFile(path, NOFOLLOW_LINKS))
-                .filter(path -> path.toString().endsWith(".java"))
-                .limit(MAX_JAVA_FILES + 1L)
-                .sorted()
-                .toList();
+            var paths = walk.filter(path -> Files.isRegularFile(path, NOFOLLOW_LINKS)).iterator();
+            while (paths.hasNext()) {
+                Path path = paths.next();
+                String relative = root.relativize(path).toString().replace(path.getFileSystem().getSeparator(), "/");
+                if (relative.endsWith(".java")) {
+                    if (++javaCount > MAX_JAVA_FILES) {
+                        throw new IOException("The source directory contains too many Java files.");
+                    }
+                } else if (!SourceMetadata.accepts(relative)) {
+                    continue;
+                }
+                if (files.size() == MAX_ARCHIVE_ENTRIES) {
+                    throw new IOException("The source directory contains too many files for analysis.");
+                }
+                files.add(new Entry(relative, Files.size(path), () -> Files.newInputStream(path, NOFOLLOW_LINKS)));
+            }
         }
-        var files = new ArrayList<JavaFile>(paths.size());
-        for (Path path : paths) {
-            String relative = root.relativize(path).toString().replace(path.getFileSystem().getSeparator(), "/");
-            files.add(new JavaFile(relative, Files.size(path), () -> Files.newInputStream(path, NOFOLLOW_LINKS)));
-        }
+        files.sort(Comparator.comparing(Entry::path));
         return files;
     }
 
-    private static List<JavaFile> archiveFiles(ZipFile archive) throws IOException {
+    private static List<Entry> archiveFiles(ZipFile archive) throws IOException {
         if (archive.size() > MAX_ARCHIVE_ENTRIES) {
             throw new IOException("The source ZIP contains too many entries.");
         }
 
-        var files = new ArrayList<JavaFile>();
+        var files = new ArrayList<Entry>();
         var names = new HashSet<String>();
         var entries = archive.entries();
         while (entries.hasMoreElements()) {
@@ -117,7 +131,11 @@ final class SourceFiles implements AutoCloseable {
             if (!isRelativePath(path) || !names.add(path.toLowerCase(Locale.ROOT))) {
                 throw new IOException("The source ZIP contains an unsafe or duplicate path.");
             }
-            if (entry.isDirectory() || !path.endsWith(".java")) {
+            if (entry.isDirectory() || !(path.endsWith(".java") || SourceMetadata.accepts(path))) {
+                continue;
+            }
+            if (SourceMetadata.isLicence(path)) {
+                files.add(new Entry(path, 0, InputStream::nullInputStream));
                 continue;
             }
             long size = entry.getSize();
@@ -129,12 +147,9 @@ final class SourceFiles implements AutoCloseable {
             if (entry.getMethod() != ZipEntry.STORED && entry.getMethod() != ZipEntry.DEFLATED) {
                 throw new IOException("The source ZIP uses an unsupported compression method.");
             }
-            if (files.size() == MAX_JAVA_FILES) {
-                throw new IOException("The source ZIP contains too many Java files.");
-            }
-            files.add(new JavaFile(path, size, () -> archive.getInputStream(entry)));
+            files.add(new Entry(path, size, () -> archive.getInputStream(entry)));
         }
-        files.sort(Comparator.comparing(JavaFile::path));
+        files.sort(Comparator.comparing(Entry::path));
         return files;
     }
 

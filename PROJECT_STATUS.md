@@ -147,3 +147,10 @@ Milestone one is in implementation and verification. The public release acceptan
 - The source analyzer now follows typed local variables, loop declarations, and simple `var` assignments from constructors, casts, or known variables. It respects block scope and declaration order. It skips unresolved return types and scopes where a receiver's binding is uncertain.
 - The target index now reads inherited class and interface members from available libraries on the trusted development classpath and Java toolchain. It retains the classpath order and only reports missing members for Minecraft or Forge source references.
 - The analyzer compiled locally with `javac --release 16`. All 10 source analysis tests and 18 inspection tests passed. Workflow syntax and Git whitespace checks passed. Updated hosted verification can be batched with the next major change.
+
+## 2026-12-09 · Source dependency and licence evidence
+
+- Source analysis now includes required and optional dependency declarations, version text, and declared licences from Forge and NeoForge manifest files. It also lists licence file paths without reading their contents. The dashboard shows these details above the code findings.
+- The isolated analyzer reads at most 16 bounded manifests and caps the metadata findings. Invalid metadata is reported separately so readable Java source can still be analyzed. The report does not infer licence permissions or claim that dependencies are compatible.
+- Compiled with `javac --release 16` and the pinned local dependencies. All 11 source tests and 18 inspection tests passed. The manifest regression test passed again after the final change to ignore licence file bodies. The limited frontend TypeScript and Git whitespace checks passed.
+- Remaining work toward a playable port includes checking dependency compatibility, reviewed source changes, building an uploaded project in isolation, and actual in-game testing.
