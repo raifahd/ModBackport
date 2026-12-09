@@ -1,0 +1,41 @@
+import { randomUUID } from "node:crypto";
+import { expect, test } from "@playwright/test";
+
+const fixtures = process.env.SOURCE_TEST_FIXTURE;
+
+test("review, download and compare private source reports with compiler results", async ({ page }) => {
+  test.skip(!fixtures, "requires the optional trusted Forge source worker");
+  test.setTimeout(180_000);
+  await page.goto("/register");
+  await page.getByLabel("Email address").fill(`${randomUUID()}@example.com`);
+  await page.getByLabel("Password").fill("a long browser test passphrase");
+  await page.getByRole("button", { name: "Create account" }).click();
+
+  async function upload(name: string) {
+    await page.getByLabel("Analyze Java source").check();
+    await page.getByLabel("Java source ZIP").setInputFiles(`${fixtures}/${name}.zip`);
+    await page.getByLabel("Also check Java compilation against Forge 1.17.1.").check();
+    await page.getByRole("button", { name: "Analyze source", exact: true }).click();
+    const report = page.getByRole("article")
+      .filter({ has: page.getByRole("heading", { name: "Source analysis report" }) })
+      .filter({ hasText: `${name}.zip` });
+    await expect(report).toBeVisible({ timeout: 80_000 });
+    await expect(report.getByRole("heading", { name: "Java compile check" })).toBeVisible();
+  }
+
+  await upload("before");
+  await expect(page.getByText("Failed", { exact: true })).toBeVisible();
+  await expect(page.getByText(/Method or argument count unavailable/)).toBeVisible();
+  const [download] = await Promise.all([
+    page.waitForEvent("download"),
+    page.getByRole("button", { name: "Download checklist" }).click(),
+  ]);
+  expect(download.suggestedFilename()).toBe("modbackport-1.17.1-checklist.txt");
+
+  await upload("after");
+  await expect(page.getByText("Passed", { exact: true })).toBeVisible();
+  await page.getByLabel("Earlier source report").selectOption({ index: 1 });
+  await page.getByRole("button", { name: "Compare reports" }).click();
+  await expect(page.getByText(/1 no longer reported/)).toBeVisible();
+  await expect(page.getByText(/Java compile check: failed → passed/)).toBeVisible();
+});

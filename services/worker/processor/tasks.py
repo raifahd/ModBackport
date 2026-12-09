@@ -6,24 +6,24 @@ from uuid import UUID
 from celery import Celery
 
 from modbackport import storage
-from modbackport.config import REDIS_URL, UPLOAD_LIMIT
+from modbackport.config import REDIS_URL, SOURCE_COMPILE_ENABLED, UPLOAD_LIMIT
 from modbackport.db import Session, now
 from modbackport.jobs import event, retry, transition
 from modbackport.models import Job, Report, Upload
 from modbackport.modrinth import lookup
 from modcontracts.report import CompatibilityReport, InputEvidence
-from modcontracts.source_report import SourceCompatibilityReport
+from modcontracts.source_report import SourceCompatibilityReport, SourceCompileResult
 from .archive import InvalidArchive
-from .reporting import build_report
-from .sandbox import inspect, inspect_source
+from .reporting import build_report, build_source_report
+from .sandbox import compile_source, inspect, inspect_source
 
 log = logging.getLogger(__name__)
 app = Celery("modbackport", broker=REDIS_URL)
 app.conf.update(
     task_serializer="json", accept_content=["json"], task_ignore_result=True,
     task_acks_late=True, task_reject_on_worker_lost=True, worker_prefetch_multiplier=1,
-    task_time_limit=85, broker_connection_retry_on_startup=True,
-    broker_transport_options={"visibility_timeout": 120, "socket_connect_timeout": 3, "socket_timeout": 5},
+    task_time_limit=205, broker_connection_retry_on_startup=True,
+    broker_transport_options={"visibility_timeout": 240, "socket_connect_timeout": 3, "socket_timeout": 5},
 )
 
 
@@ -34,6 +34,7 @@ class Claim:
     input: InputEvidence
     project: str | None
     hash_consent: bool
+    compile_requested: bool
 
 
 def claim(job_id: UUID, attempt: int) -> Claim | None:
@@ -50,10 +51,10 @@ def claim(job_id: UUID, attempt: int) -> Claim | None:
         job.attempt = attempt
         transition(job, "running", "reading_source" if upload.filename.lower().endswith(".zip") else "inspecting_archive")
         event(db, job, "inspection_started", "Inspection worker claimed the job.")
-        return Claim(upload.id, upload.object_key, InputEvidence(filename=upload.filename, size=upload.size, sha256=upload.sha256), job.project, job.hash_consent)
+        return Claim(upload.id, upload.object_key, InputEvidence(filename=upload.filename, size=upload.size, sha256=upload.sha256), job.project, job.hash_consent, job.compile_requested)
 
 
-def update_job(job_id: UUID, attempt: int, upload_id: UUID, *, result: CompatibilityReport | SourceCompatibilityReport | None = None, invalid: str | None = None, transient: bool = False) -> bool:
+def update_job(job_id: UUID, attempt: int, upload_id: UUID, *, result: CompatibilityReport | SourceCompatibilityReport | None = None, invalid: str | None = None, transient: bool = False, compiling: bool = False) -> bool:
     with Session.begin() as db:
         upload = db.get(Upload, upload_id, with_for_update={"read": True})
         if not upload or upload.state != "ready" or upload.expires_at <= now():
@@ -70,6 +71,9 @@ def update_job(job_id: UUID, attempt: int, upload_id: UUID, *, result: Compatibi
             event(db, job, invalid, "The archive did not pass inspection validation.", "error")
         elif transient:
             retry(db, job, "inspection_service_unavailable")
+        elif compiling:
+            transition(job, "running", "checking_compilation")
+            event(db, job, "checking_compilation", "Checking Java compilation in an isolated container.")
         else:
             job.stage = "checking_modrinth"
             job.updated_at = now()
@@ -89,6 +93,10 @@ def read_input(claimed: Claim) -> bytes:
     return data
 
 
+def skipped_compile(detail: str) -> SourceCompileResult:
+    return SourceCompileResult(status="not_run", detail=detail, files=0, errors=0, diagnostics=[])
+
+
 @app.task(name="modbackport.inspect")
 def run(job_id: str, attempt: int) -> None:
     identifier = UUID(job_id)
@@ -99,7 +107,29 @@ def run(job_id: str, attempt: int) -> None:
         data = read_input(claimed)
         if claimed.input.filename.lower().endswith(".zip"):
             analysis = inspect_source(data)
-            result = SourceCompatibilityReport(input_evidence=claimed.input, source_analysis=analysis)
+            release = None
+            if claimed.project:
+                if not update_job(identifier, attempt, claimed.upload_id):
+                    return
+                release = lookup(claimed.project)
+            result = build_source_report(claimed.input, analysis, release)
+            if claimed.compile_requested:
+                if not update_job(identifier, attempt, claimed.upload_id, compiling=True):
+                    return
+                if SOURCE_COMPILE_ENABLED and not any(
+                    item.code in {"source_loader_migration", "source_loader_multiple"}
+                    for item in result.source_analysis.findings
+                ):
+                    try:
+                        result.compile_check = compile_source(data)
+                    except (InvalidArchive, OSError, ValueError, KeyError, RuntimeError) as error:
+                        log.warning("compile_check_unavailable job_id=%s error_type=%s", identifier, type(error).__name__)
+                        result.compile_check = skipped_compile("The isolated Java compile check could not finish.")
+                else:
+                    result.compile_check = skipped_compile(
+                        "The Java compile check is disabled on this installation." if not SOURCE_COMPILE_ENABLED
+                        else "Select a source ZIP containing just the Forge project or module."
+                    )
             update_job(identifier, attempt, claimed.upload_id, result=result)
             return
         metadata = inspect(data)

@@ -2,6 +2,17 @@
 
 ModBackport helps Minecraft Java Edition mod authors evaluate a prospective backport to **Minecraft 1.17.1 Forge**. Milestone one provides private JAR inspections, declared dependency and licence evidence, Java class-version evidence, declared target blockers and a Modrinth search for an existing target release. Reports show build and game tests as `not_run`.
 
+## Current coverage
+
+| Input | What ModBackport can check |
+| --- | --- |
+| A built mod JAR | Loader metadata, declared dependencies, Java class versions, and an optional Modrinth release lookup. |
+| A Forge Java source ZIP | Selected type, method and field references, dependency and licence evidence, and an optional Java compile check against Forge 1.17.1. |
+| Fabric, Quilt, or NeoForge source metadata | Recognized loader evidence and a migration warning. Projects with several loaders get a prompt to identify the Forge source set. |
+| Other languages, custom toolchains, or multiple modules | Some archive and declaration evidence may be available. Compilation checks have deliberately narrower coverage. |
+
+Source reports can be compared, and a local tool can make a reviewable patch from two authorized source ZIPs. ModBackport has not yet built an installable backport from an uploaded mod.
+
 ## Local development
 
 Use Docker Engine and Docker Compose v2.20 or later with access to the Docker socket and the package and image registries. From the repository root on Linux, run:

@@ -2,9 +2,9 @@ from io import BytesIO
 import subprocess
 import sys
 import unittest
-from unittest.mock import Mock, patch
+from unittest.mock import MagicMock, Mock, patch
 
-from processor.launcher import exchange, handle
+from processor.launcher import exchange, handle, run_parser
 
 
 class LauncherTests(unittest.TestCase):
@@ -25,11 +25,35 @@ class LauncherTests(unittest.TestCase):
                 exchange(process, b"")
 
     def test_socket_separates_source_requests_from_jar_requests(self):
-        for marker, source in ((b"", False), (b"S", True)):
-            with self.subTest(source=source):
+        for marker, mode in ((b"", "jar"), (b"S", "source"), (b"C", "compile")):
+            with self.subTest(mode=mode):
                 connection = Mock()
                 connection.makefile.return_value = BytesIO(marker + b"PKfixture")
                 with patch("processor.launcher.run_parser", return_value=b'{"answer":true}') as parse:
                     handle(connection)
-                    parse.assert_called_once_with(b"PKfixture", source=source)
+                    parse.assert_called_once_with(b"PKfixture", mode=mode)
                     connection.sendall.assert_called_once_with(b'{"answer":true}')
+
+    def test_compile_launcher_is_opt_in_and_uses_fixed_isolation(self):
+        with patch("processor.launcher.COMPILE_ENABLED", False):
+            with self.assertRaisesRegex(RuntimeError, "parser_unavailable"):
+                run_parser(b"example", mode="compile")
+        process = Mock()
+        process.wait.return_value = 0
+        process.poll.return_value = 0
+        manager = MagicMock()
+        manager.__enter__.return_value = process
+        with (
+            patch("processor.launcher.COMPILE_ENABLED", True),
+            patch("processor.launcher.subprocess.Popen", return_value=manager) as popen,
+            patch("processor.launcher.subprocess.run") as cleanup,
+            patch("processor.launcher.exchange", return_value=b"{}"),
+        ):
+            self.assertEqual(run_parser(b"PKfixture", mode="compile"), b"{}")
+        command = popen.call_args.args[0]
+        self.assertEqual(command[-1], "modbackport-source-compiler:local")
+        self.assertIn("--network=none", command)
+        self.assertIn("--read-only", command)
+        self.assertIn("--cap-drop=ALL", command)
+        self.assertNotIn("--volume", command)
+        self.assertEqual(cleanup.call_args.args[0][:3], ["docker", "rm", "-f"])

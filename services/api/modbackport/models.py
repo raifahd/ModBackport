@@ -59,6 +59,7 @@ class Job(Base):
     target: Mapped[str] = mapped_column(default="minecraft-forge-1.17.1")
     project: Mapped[str | None] = mapped_column(String(64))
     hash_consent: Mapped[bool] = mapped_column(Boolean, default=False)
+    compile_requested: Mapped[bool] = mapped_column(Boolean, default=False)
     status: Mapped[str] = mapped_column(default="queued")
     stage: Mapped[str] = mapped_column(default="intake")
     attempt: Mapped[int] = mapped_column(default=0)

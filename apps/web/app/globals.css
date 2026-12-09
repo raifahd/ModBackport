@@ -86,3 +86,13 @@ code { font-size: .8em; }
   .nav { min-height: 60px; }
   .nav-links { gap: .7rem; }
 }
+
+.source-history-select {
+  width: 100%;
+  min-width: 0;
+  padding: .65rem;
+  border: 1px solid var(--border);
+  border-radius: .35rem;
+  background: #101411;
+  color: var(--foreground);
+}

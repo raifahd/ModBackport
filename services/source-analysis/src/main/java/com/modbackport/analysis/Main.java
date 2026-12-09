@@ -10,8 +10,12 @@ import java.util.Map;
 public final class Main {
     private static final int WORKER_OUTPUT_LIMIT = 1024 * 1024;
 
-    private static void scanStdin(Path index) throws IOException {
-        TargetIndex target = TargetIndex.read(index);
+    @FunctionalInterface
+    private interface SourceAction {
+        void run(Path zip) throws IOException;
+    }
+
+    private static void processStdin(SourceAction action) throws IOException {
         Path spool = Files.createTempDirectory("modbackport-source-");
         Path zip = spool.resolve("source.zip");
         try {
@@ -27,14 +31,12 @@ public final class Main {
                     output.write(buffer, 0, count);
                 }
             }
-            SourceScanner.Report report;
             try {
-                report = new SourceScanner().scan(zip, target);
+                action.run(zip);
             } catch (IOException | IllegalArgumentException invalid) {
                 System.out.println("{\"invalid\":\"invalid_source_archive\"}");
                 return;
             }
-            printWorkerReport(report);
         } finally {
             Files.deleteIfExists(zip);
             Files.deleteIfExists(spool);
@@ -47,7 +49,7 @@ public final class Main {
         while (true) {
             var bounded = new SourceScanner.Report(
                 report.schemaVersion(), report.minecraft(), report.forge(), report.mappings(), report.parsedFiles(),
-                report.unparsedFiles(), report.findingCount(), report.findings().subList(0, samples), report.limitations()
+                report.unparsedFiles(), report.findingCount(), report.findings().subList(0, samples), report.limitations(), report.declarations()
             );
             String json = gson.toJson(Map.of("source_analysis", bounded));
             if (json.getBytes(StandardCharsets.UTF_8).length < WORKER_OUTPUT_LIMIT) {
@@ -59,23 +61,36 @@ public final class Main {
     }
 
     public static void main(String[] args) {
-        if (args.length == 2 && args[0].equals("scan-stdin")) {
+        if (args.length == 2 && (args[0].equals("scan-stdin") || args[0].equals("compile-stdin"))) {
             try {
-                scanStdin(Path.of(args[1]));
+                if (args[0].equals("compile-stdin")) {
+                    var classpath = CompileCheck.trustedClasspath(Path.of(args[1]));
+                    processStdin(zip -> {
+                        var result = CompileCheck.run(classpath, zip);
+                        System.out.println(new GsonBuilder().disableHtmlEscaping().create().toJson(Map.of("compile_check", result)));
+                    });
+                } else {
+                    TargetIndex target = TargetIndex.read(Path.of(args[1]));
+                    processStdin(zip -> printWorkerReport(new SourceScanner().scan(zip, target)));
+                }
             } catch (IOException | IllegalArgumentException failure) {
                 System.err.println("The source worker could not load its inputs.");
                 System.exit(1);
             }
             return;
         }
-        if (args.length != 3 || (!args[0].equals("index") && !args[0].equals("scan"))) {
+        if (args.length != 3 || (!args[0].equals("index") && !args[0].equals("scan") && !args[0].equals("compile"))) {
             System.err.println("Usage: source-analysis index <classpath-file> <type-index>");
             System.err.println("       source-analysis scan <type-index> <source-directory-or-zip>");
+            System.err.println("       source-analysis compile <classpath-file> <source-directory-or-zip>");
             System.exit(2);
         }
         try {
             if (args[0].equals("index")) {
                 TargetIndex.build(Path.of(args[1]), Path.of(args[2]));
+            } else if (args[0].equals("compile")) {
+                var result = CompileCheck.run(Path.of(args[1]), Path.of(args[2]));
+                System.out.println(new GsonBuilder().setPrettyPrinting().create().toJson(result));
             } else {
                 var report = new SourceScanner().scan(Path.of(args[2]), TargetIndex.read(Path.of(args[1])));
                 System.out.println(new GsonBuilder().setPrettyPrinting().create().toJson(report));

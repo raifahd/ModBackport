@@ -16,7 +16,7 @@ from modcontracts.report import CompatibilityReport
 from modcontracts.source_report import SourceCompatibilityReport
 from . import storage
 from .auth import Owner, origin, rate_limit
-from .config import RETENTION_DAYS, SOURCE_ANALYSIS_ENABLED, UPLOAD_LIMIT
+from .config import RETENTION_DAYS, SOURCE_ANALYSIS_ENABLED, SOURCE_COMPILE_ENABLED, UPLOAD_LIMIT
 from .db import Session, now
 from .errors import ApiError
 from .jobs import EventView, JobPage, JobView, event
@@ -36,13 +36,19 @@ def missing() -> ApiError:
     return ApiError(404, "not_found", "The requested resource was not found.")
 
 
-def intake(owner: UUID, filename: str, stream: BinaryIO, project: str | None, consent: bool) -> JobCreated:
+def intake(
+    owner: UUID, filename: str, stream: BinaryIO, project: str | None, consent: bool, compile_requested: bool = False,
+) -> JobCreated:
     filename = re.sub(r"[\x00-\x1f\x7f]", "", filename.replace("\\", "/").rsplit("/", 1)[-1])[-255:]
     source_upload = filename.lower().endswith(".zip")
     if source_upload and not SOURCE_ANALYSIS_ENABLED:
         raise ApiError(503, "source_analysis_unavailable", "Source ZIP analysis is unavailable on this installation.")
-    if source_upload and (project or consent):
-        raise ApiError(422, "source_lookup_unsupported", "Source ZIPs do not support Modrinth lookups.")
+    if source_upload and consent:
+        raise ApiError(422, "source_lookup_unsupported", "Source ZIPs do not support Modrinth file-hash lookups.")
+    if compile_requested and not source_upload:
+        raise ApiError(422, "compile_requires_source", "The Java compile check requires a source ZIP.")
+    if compile_requested and not SOURCE_COMPILE_ENABLED:
+        raise ApiError(503, "source_compile_unavailable", "The Java compile check is unavailable on this installation.")
     if not (source_upload or filename.lower().endswith(".jar")) or stream.read(4) != b"PK\x03\x04":
         raise ApiError(415, "unsupported_archive", "Choose a JAR or source ZIP containing at least one entry.")
     stream.seek(0)
@@ -68,7 +74,7 @@ def intake(owner: UUID, filename: str, stream: BinaryIO, project: str | None, co
             raise ApiError(409, "upload_expired", "The upload session expired.")
         upload.state = "ready"
         upload.expires_at = now() + timedelta(days=RETENTION_DAYS)
-        job = Job(owner_id=owner, upload_id=upload_id, project=project, hash_consent=consent)
+        job = Job(owner_id=owner, upload_id=upload_id, project=project, hash_consent=consent, compile_requested=compile_requested)
         db.add(job)
         db.flush()
         db.add(Outbox(job_id=job.id))
@@ -100,7 +106,7 @@ class LimitMultipart:
 
 @router.post("/inspections", status_code=202, dependencies=[Depends(origin)], openapi_extra={
     "requestBody": {"required": True, "content": {"multipart/form-data": {"schema": {"type": "object", "required": ["jar"], "properties": {
-        "jar": {"type": "string", "format": "binary"}, "project": {"type": "string"}, "hash_consent": {"type": "boolean"},
+        "jar": {"type": "string", "format": "binary"}, "project": {"type": "string"}, "hash_consent": {"type": "boolean"}, "compile_check": {"type": "boolean"},
     }}}}}
 })
 async def create(request: Request, owner: Owner) -> JobCreated:
@@ -111,7 +117,7 @@ async def create(request: Request, owner: Owner) -> JobCreated:
     if not request.headers.get("content-type", "").lower().startswith("multipart/form-data;"):
         raise ApiError(415, "unsupported_media", "Send a multipart archive upload.")
     try:
-        async with request.form(max_files=1, max_fields=2, max_part_size=256) as form:
+        async with request.form(max_files=1, max_fields=3, max_part_size=256) as form:
             jar, project, consent = form.get("jar"), form.get("project") or None, form.get("hash_consent", "false")
             if not isinstance(jar, UploadFile) or not jar.filename:
                 raise ApiError(422, "missing_jar", "Select a JAR or source ZIP.")
@@ -119,7 +125,12 @@ async def create(request: Request, owner: Owner) -> JobCreated:
                 raise ApiError(422, "invalid_project", "Enter a Modrinth project ID or slug.")
             if consent not in ("true", "false"):
                 raise ApiError(422, "invalid_consent", "Choose whether to allow hash lookup.")
-            return await run_in_threadpool(intake, owner.id, jar.filename, jar.file, project, consent == "true")
+            compile_check = form.get("compile_check", "false")
+            if compile_check not in ("true", "false"):
+                raise ApiError(422, "invalid_compile_check", "Choose whether to check Java compilation.")
+            return await run_in_threadpool(
+                intake, owner.id, jar.filename, jar.file, project, consent == "true", compile_check == "true",
+            )
     except Exception:
         if getattr(request.state, "upload_limit_reached", False):
             raise ApiError(413, "upload_too_large", "The upload exceeds the request limit.") from None

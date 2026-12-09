@@ -10,7 +10,10 @@ import { UploadForm } from "./upload-form";
 
 const active = (job: Job) => ["queued", "running", "retrying"].includes(job.status);
 
-export function Dashboard({ sourceAnalysisEnabled }: { sourceAnalysisEnabled: boolean }) {
+export function Dashboard({ sourceAnalysisEnabled, sourceCompileEnabled }: {
+  sourceAnalysisEnabled: boolean;
+  sourceCompileEnabled: boolean;
+}) {
   const [history, setHistory] = useState<JobPage>();
   const [selected, setSelected] = useState<string>();
   const [error, setError] = useState("");
@@ -43,7 +46,7 @@ export function Dashboard({ sourceAnalysisEnabled }: { sourceAnalysisEnabled: bo
   if (!history) return error ? <div className="stack"><p role="alert" className="alert">{error}</p><div><Button onClick={refresh}>Try again</Button></div></div> : <p role="status" className="muted">Loading your inspections…</p>;
   return <div className="dashboard">
     <aside className="stack">
-      <UploadForm sourceAnalysisEnabled={sourceAnalysisEnabled} onCreate={(job) => { setSelected(job.id); void refresh(); }} />
+      <UploadForm sourceAnalysisEnabled={sourceAnalysisEnabled} sourceCompileEnabled={sourceCompileEnabled} onCreate={(job) => { setSelected(job.id); void refresh(); }} />
       <section className="panel">
         <h2>Inspection history</h2>
         {history.items.length === 0 && <p className="muted">Your inspections will appear here.</p>}
@@ -57,7 +60,9 @@ export function Dashboard({ sourceAnalysisEnabled }: { sourceAnalysisEnabled: bo
       </section>
     </aside>
     <div>
-      {selected ? <Inspection key={selected} id={selected} onStatus={(job) => {
+      {selected ? <Inspection key={selected} id={selected} sourceComparisons={history.items.filter(
+        (item) => item.id !== selected && item.status === "completed" && item.filename.toLowerCase().endsWith(".zip")
+      )} onStatus={(job) => {
         setHistory((previous) => previous && ({ ...previous, items: previous.items.map((item) => item.id === job.id ? job : item) }));
       }} onDelete={() => { setSelected(undefined); void refresh(); }} /> :
       <section className="panel stack"><h2>Inspection details</h2><p className="muted">Choose a JAR to start a private inspection.</p></section>}
@@ -76,7 +81,12 @@ const failureMessages: Record<string, string> = {
   metadata_size_limit: "An archive metadata file exceeds the size limit.",
 };
 
-function Inspection({ id, onStatus, onDelete }: { id: string; onStatus: (job: Job) => void; onDelete: () => void }) {
+function Inspection({ id, sourceComparisons, onStatus, onDelete }: {
+  id: string;
+  sourceComparisons: Job[];
+  onStatus: (job: Job) => void;
+  onDelete: () => void;
+}) {
   const [job, setJob] = useState<Job>();
   const [events, setEvents] = useState<JobEvent[]>([]);
   const [report, setReport] = useState<Report>();
@@ -133,6 +143,6 @@ function Inspection({ id, onStatus, onDelete }: { id: string; onStatus: (job: Jo
       {events.length > 0 && <details open><summary>Inspection log</summary><ul>{events.map((event) => <li key={event.sequence}>{event.message}</li>)}</ul></details>}
       {job && <div><Button variant="secondary" onClick={remove} disabled={deleting}>{deleting ? "Deleting…" : "Delete upload"}</Button></div>}
     </section>
-    {report && ("source_analysis" in report ? <SourceReportView report={report} /> : <ReportView report={report} />)}
+    {report && ("source_analysis" in report ? <SourceReportView report={report} comparisonOptions={sourceComparisons} /> : <ReportView report={report} />)}
   </div>;
 }

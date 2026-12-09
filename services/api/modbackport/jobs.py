@@ -8,7 +8,7 @@ from sqlalchemy.orm import Session
 from .db import now
 from .models import Event, Job, Outbox
 
-LEASE_SECONDS = 90
+LEASE_SECONDS = 180
 MAX_ATTEMPTS = 3
 
 

@@ -246,6 +246,19 @@ export interface components {
             limitations: string[];
             verification: components["schemas"]["Verification"];
         };
+        /** CompileDiagnostic */
+        CompileDiagnostic: {
+            /** File */
+            file: string;
+            /** Line */
+            line: number;
+            /** Column */
+            column: number;
+            /** Severity */
+            severity: string;
+            /** Message */
+            message: string;
+        };
         /** Credentials */
         Credentials: {
             /**
@@ -514,7 +527,25 @@ export interface components {
             target: components["schemas"]["Target"];
             input_evidence: components["schemas"]["InputEvidence"];
             source_analysis: components["schemas"]["SourceAnalysis"];
+            official_release_lookup: components["schemas"]["Lookup"] | null;
+            compile_check: components["schemas"]["SourceCompileResult"] | null;
             verification: components["schemas"]["Verification"];
+        };
+        /** SourceCompileResult */
+        SourceCompileResult: {
+            /**
+             * Status
+             * @enum {string}
+             */
+            status: "passed" | "failed" | "not_run";
+            /** Detail */
+            detail: string;
+            /** Files */
+            files: number;
+            /** Errors */
+            errors: number;
+            /** Diagnostics */
+            diagnostics: components["schemas"]["CompileDiagnostic"][];
         };
         /** SourceFinding */
         SourceFinding: {
@@ -755,6 +786,7 @@ export interface operations {
                     jar: string;
                     project?: string;
                     hash_consent?: boolean;
+                    compile_check?: boolean;
                 };
             };
         };

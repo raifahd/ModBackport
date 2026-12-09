@@ -61,6 +61,9 @@ jobs:
         timeout-minutes: 5
         working-directory: apps/web
         run: npm ci
+      - name: Verify source checklist and comparison logic
+        working-directory: apps/web
+        run: node --test tests/*.test.mjs
       - name: Check website types and verify regenerated API types
         run: |
           npm --prefix apps/web run typecheck
@@ -203,22 +206,70 @@ jobs:
               ("target_instance_method_missing", "net.minecraftforge.common.MinecraftForge.modbackportMissingInstanceProbe"),
           ], probe
           PYTHON
-      - name: Verify a private source upload reaches the real analyzer
+      - name: Verify private source uploads and Java compilation against Forge
         env:
           COMPOSE_PROJECT_NAME: modbackport-source-test
           COMPOSE_FILE: compose.yaml:infra/compose/test.yaml
           SOURCE_ANALYSIS_ENABLED: 'true'
+          SOURCE_COMPILE_ENABLED: 'true'
         run: |
           export DOCKER_SOCKET_GID="$(stat -c '%g' /var/run/docker.sock)"
           sh infra/forge/build-source-parser.sh "$RUNNER_TEMP/modbackport-source-analysis/source-analysis.jar"
+          sh infra/forge/build-source-compiler.sh "$RUNNER_TEMP/modbackport-source-analysis/source-analysis.jar"
           docker compose --profile image-only build parser-image
-          docker compose up -d --build --wait --wait-timeout 180 api worker dispatcher mock-modrinth
+          docker compose up -d --build --wait --wait-timeout 180 api worker dispatcher mock-modrinth web
           docker compose --profile test run --rm --entrypoint python integration \
-            -m unittest integration.test_workflow.Workflow.test_private_source_zip_workflow -v
+            -m unittest -v \
+              integration.test_workflow.Workflow.test_private_source_zip_workflow \
+              integration.test_workflow.Workflow.test_private_source_java_compile_check
+      - uses: actions/setup-node@v7
+        with:
+          node-version: '24.16.0'
+          package-manager-cache: false
+      - name: Install browser test requirements for source verification
+        working-directory: apps/web
+        timeout-minutes: 5
+        run: npm ci
+      - name: Verify the source report, checklist and revision comparison in a browser
+        timeout-minutes: 8
+        env:
+          PYTHONPATH: tests
+          SOURCE_TEST_FIXTURE: /tmp/modbackport-source-browser
+          PLAYWRIGHT_IMAGE: mcr.microsoft.com/playwright:v1.56.1-noble
+        run: |
+          python3 - <<'PYTHON'
+          import os
+          from pathlib import Path
+          from fixtures import archive
+
+          root = Path(os.environ["SOURCE_TEST_FIXTURE"])
+          root.mkdir(exist_ok=True)
+          header = b"import net.minecraftforge.common.MinecraftForge; class Probe { void check(MinecraftForge forge) { "
+          for name, call in [("before", b"forge.modbackportMissingMember();"), ("after", b"forge.toString();")]:
+              (root / (name + ".zip")).write_bytes(archive({
+                  "project/src/main/java/Probe.java": header + call + b" } }",
+                  "project/src/main/resources/META-INF/mods.toml": b'modLoader="javafml"\nloaderVersion="[37,)"\nlicense="MIT"\n',
+              }))
+          PYTHON
+          docker pull "$PLAYWRIGHT_IMAGE"
+          docker run --rm --init --network host --shm-size 1g \
+            --user "$(id -u):$(id -g)" --env HOME=/tmp --env CI=true \
+            --env SOURCE_TEST_FIXTURE --volume "$SOURCE_TEST_FIXTURE:$SOURCE_TEST_FIXTURE:ro" \
+            --volume "$GITHUB_WORKSPACE:/workspace" --workdir /workspace/apps/web \
+            "$PLAYWRIGHT_IMAGE" npm run test:e2e -- --project desktop source-workflow.spec.ts
+      - name: Save source browser failure details
+        if: failure()
+        uses: actions/upload-artifact@v7
+        with:
+          name: modbackport-source-browser-failures
+          path: apps/web/test-results/
+          if-no-files-found: ignore
+          retention-days: 7
       - name: Stop the source test services
         if: always()
         env:
           COMPOSE_PROJECT_NAME: modbackport-source-test
           COMPOSE_FILE: compose.yaml:infra/compose/test.yaml
           SOURCE_ANALYSIS_ENABLED: 'true'
+          SOURCE_COMPILE_ENABLED: 'true'
         run: docker compose down --volumes

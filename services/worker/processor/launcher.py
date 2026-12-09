@@ -5,18 +5,21 @@ import selectors
 import socket
 import subprocess
 from time import monotonic
+from typing import Literal
 from uuid import uuid4
 
 LIMIT = 32 * 1024 * 1024
 OUTPUT = 1024 * 1024
 PATH = "/ipc/parser.sock"
 SOURCE_ENABLED = os.environ.get("SOURCE_ANALYSIS_ENABLED", "false").lower() == "true"
+COMPILE_ENABLED = SOURCE_ENABLED and os.environ.get("SOURCE_COMPILE_ENABLED", "false").lower() == "true"
+ParserMode = Literal["jar", "source", "compile"]
 LABEL = "com.modbackport.parser=" + os.environ.get("COMPOSE_PROJECT", "modbackport")
 
 
-def run_parser(data: bytes, *, source: bool = False) -> bytes:
-    if source and not SOURCE_ENABLED:
-        raise RuntimeError("source_parser_unavailable")
+def run_parser(data: bytes, *, mode: ParserMode = "jar") -> bytes:
+    if (mode == "source" and not SOURCE_ENABLED) or (mode == "compile" and not COMPILE_ENABLED):
+        raise RuntimeError("parser_unavailable")
     name = f"modbackport-parser-{uuid4().hex}"
     command = [
         "docker", "run", "--pull=never", "--rm", "--name", name, "--label", LABEL, "-i",
@@ -24,17 +27,23 @@ def run_parser(data: bytes, *, source: bool = False) -> bytes:
         "--security-opt=no-new-privileges", "--user=10002:10002",
         "--log-driver=none",
     ]
-    if source:
+    if mode == "compile":
+        command.extend([
+            "--memory=768m", "--memory-swap=768m", "--cpus=1.5", "--pids-limit=48",
+            "--tmpfs=/tmp:rw,nosuid,nodev,noexec,size=40m,mode=1777", "modbackport-source-compiler:local",
+        ])
+    elif mode == "source":
         command.extend([
             "--memory=512m", "--memory-swap=512m", "--cpus=1", "--pids-limit=48",
             "--tmpfs=/tmp:rw,nosuid,nodev,noexec,size=40m,mode=1777", "modbackport-source-parser:local",
         ])
     else:
         command.extend(["--memory=128m", "--memory-swap=128m", "--cpus=0.5", "--pids-limit=24", "modbackport-parser:local"])
+    timeout = {"jar": 20, "source": 28, "compile": 35}[mode]
     try:
         with subprocess.Popen(command, stdin=subprocess.PIPE, stdout=subprocess.PIPE, stderr=subprocess.DEVNULL) as process:
             try:
-                output = exchange(process, data, timeout=28 if source else 20)
+                output = exchange(process, data, timeout=timeout)
                 if process.wait(timeout=1) == 0 and output:
                     return output
             finally:
@@ -86,12 +95,12 @@ def handle(connection: socket.socket) -> None:
     connection.settimeout(8)
     with connection.makefile("rb") as request:
         marker = request.read(1)
-        source = marker == b"S"
-        prefix = b"" if source else marker
+        mode: ParserMode = "source" if marker == b"S" else "compile" if marker == b"C" else "jar"
+        prefix = marker if mode == "jar" else b""
         data = prefix + request.read(LIMIT + 1 - len(prefix))
         if len(data) > LIMIT:
             raise ValueError("input_limit")
-    connection.sendall(run_parser(data, source=source))
+    connection.sendall(run_parser(data, mode=mode))
 
 
 def main() -> None:

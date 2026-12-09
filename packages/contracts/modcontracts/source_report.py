@@ -2,7 +2,7 @@ from typing import Literal
 
 from pydantic import Field
 
-from .report import InputEvidence, ReportModel, Target, Verification
+from .report import InputEvidence, Lookup, ReportModel, Target, Verification
 
 
 class SourceFinding(ReportModel):
@@ -25,9 +25,44 @@ class SourceAnalysis(ReportModel):
     limitations: list[str]
 
 
+class SourceDeclaration(ReportModel):
+    file: str
+    line: int
+    column: int
+    loader: str
+    owner: str
+    id: str
+    constraint: str
+    required: bool
+
+
+class SourceScan(SourceAnalysis):
+    """Sandbox output. Public reports store assessed findings instead of raw declarations."""
+
+    declarations: list[SourceDeclaration] = Field(default_factory=list)
+
+
+class CompileDiagnostic(ReportModel):
+    file: str
+    line: int
+    column: int
+    severity: str
+    message: str
+
+
+class SourceCompileResult(ReportModel):
+    status: Literal["passed", "failed", "not_run"]
+    detail: str
+    files: int
+    errors: int
+    diagnostics: list[CompileDiagnostic]
+
+
 class SourceCompatibilityReport(ReportModel):
     schema_version: Literal[1] = 1
     target: Target = Field(default_factory=Target)
     input_evidence: InputEvidence
     source_analysis: SourceAnalysis
+    official_release_lookup: Lookup | None = None
+    compile_check: SourceCompileResult | None = None
     verification: Verification = Field(default_factory=Verification)

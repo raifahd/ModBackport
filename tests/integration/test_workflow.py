@@ -111,22 +111,74 @@ class Workflow(unittest.TestCase):
         self.register(owner)
         self.register(outsider)
         line = b"class Probe { void check(MinecraftForge forge) { forge.modbackportMissingInstanceProbe(); } }"
-        fixture = archive({"src/main/java/Probe.java": b"import net.minecraftforge.common.MinecraftForge;\n" + line})
-        response = owner.post("inspections", files={"jar": ("mod-source.zip", fixture, "application/zip")})
+        fixture = archive({
+            "src/main/java/Probe.java": b"import net.minecraftforge.common.MinecraftForge;\n" + line,
+            "src/main/resources/META-INF/mods.toml": b"""
+modLoader = "javafml"
+loaderVersion = "[47,)"
+license = "MIT"
+[[dependencies.probe]]
+modId = "minecraft"
+versionRange = "[1.20.1]"
+mandatory = true
+[[dependencies.probe]]
+modId = "librarymod"
+versionRange = "[2,)"
+mandatory = true
+""",
+        })
+        response = owner.post("inspections", data={"project": "testmod"}, files={"jar": ("mod-source.zip", fixture, "application/zip")})
         self.assertEqual(response.status_code, 202, response.text)
         job_id = response.json()["id"]
         self.assertEqual(self.wait(owner, job_id)["status"], "completed")
         self.assertEqual(outsider.get(f"inspections/{job_id}/report").status_code, 404)
         report = owner.get(f"inspections/{job_id}/report").json()
-        self.assertEqual(report["source_analysis"]["parsedFiles"], 1)
-        self.assertEqual(report["source_analysis"]["findings"], [{
+        analysis = report["source_analysis"]
+        self.assertEqual(analysis["parsedFiles"], 1)
+        self.assertIn({
             "file": "src/main/java/Probe.java",
             "line": 2,
             "column": line.index(b"modbackportMissingInstanceProbe") + 1,
             "code": "target_instance_method_missing",
             "symbol": "net.minecraftforge.common.MinecraftForge.modbackportMissingInstanceProbe",
-        }])
+        }, analysis["findings"])
+        blockers = [finding["symbol"] for finding in analysis["findings"] if finding["code"] == "source_target_excluded"]
+        self.assertEqual(len(blockers), 2)
+        self.assertTrue(any("Minecraft" in message for message in blockers))
+        self.assertTrue(any("JavaFML" in message for message in blockers))
+        self.assertTrue(any(finding["code"] == "source_dependency_needs_release" and "librarymod" in finding["symbol"]
+                            for finding in analysis["findings"]))
+        self.assertEqual(report["official_release_lookup"]["match_method"], "user_selected")
+        self.assertEqual(report["official_release_lookup"]["status"], "found")
         self.assertEqual(report["verification"], {"build": "not_run", "game_test": "not_run"})
+
+    @unittest.skipUnless(os.getenv("SOURCE_COMPILE_ENABLED", "").lower() == "true", "source compiler is disabled")
+    def test_private_source_java_compile_check(self):
+        owner = self.client()
+        self.register(owner)
+        prefix = b"import net.minecraftforge.common.MinecraftForge; class Probe { void check(MinecraftForge forge) { "
+        cases = ((b"forge.toString();", "passed"), (b"forge.modbackportMissingMember();", "failed"))
+        for statement, expected in cases:
+            with self.subTest(status=expected):
+                fixture = archive({
+                    "project/src/main/java/Probe.java": prefix + statement + b" } }",
+                    "project/src/test/java/Ignored.java": b"this is not compilable",
+                    "project/build.gradle": b"throw new RuntimeException('should never be invoked')",
+                })
+                response = owner.post("inspections", data={"compile_check": "true"}, files={
+                    "jar": ("mod-source.zip", fixture, "application/zip"),
+                })
+                self.assertEqual(response.status_code, 202, response.text)
+                job_id = response.json()["id"]
+                self.assertEqual(self.wait(owner, job_id)["status"], "completed")
+                report = owner.get(f"inspections/{job_id}/report").json()
+                check = report["compile_check"]
+                self.assertEqual(check["status"], expected, check)
+                self.assertEqual(check["files"], 1)
+                self.assertEqual(report["verification"], {"build": "not_run", "game_test": "not_run"})
+                if expected == "failed":
+                    self.assertEqual(check["diagnostics"][0]["file"], "project/src/main/java/Probe.java")
+                    self.assertIn("modbackportMissingMember", check["diagnostics"][0]["message"])
 
     def test_expired_session_bad_credentials_and_origin(self):
         owner = self.client()

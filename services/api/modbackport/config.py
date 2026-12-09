@@ -11,3 +11,4 @@ MODRINTH_BASE = os.getenv("MODRINTH_BASE", "https://api.modrinth.com/v2")
 MODRINTH_USER_AGENT = os.getenv("MODRINTH_USER_AGENT", "ModBackport/0.1")
 
 SOURCE_ANALYSIS_ENABLED = os.getenv("SOURCE_ANALYSIS_ENABLED", "false").lower() == "true"
+SOURCE_COMPILE_ENABLED = SOURCE_ANALYSIS_ENABLED and os.getenv("SOURCE_COMPILE_ENABLED", "false").lower() == "true"

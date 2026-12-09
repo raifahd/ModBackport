@@ -41,7 +41,28 @@ docker compose --profile image-only build parser-image
 SOURCE_ANALYSIS_ENABLED=true docker compose up --build --wait
 ```
 
-Set `SOURCE_ANALYSIS_ENABLED=true` in your local `.env` to keep the setting for later starts. In the dashboard, select **Analyze Java source**, attach a **Java source ZIP**, and click **Analyze source**. The report stays with that private upload and is removed when you delete the upload. The ZIP and its hash stay out of Modrinth lookups.
+Set `SOURCE_ANALYSIS_ENABLED=true` in your local `.env` to keep the setting for later starts. In the dashboard, select **Analyze Java source**, attach a **Java source ZIP**, and click **Analyze source**. The report stays with that private upload and is removed when you delete the upload. If you enter a Modrinth project ID or slug, the report includes a target release check. The ZIP, private source details and hash stay out of that lookup. The report also shows mismatched Forge version requirements, loaders that would need a migration, and required dependencies that still need a target release. Download the checklist for review or compare two completed source reports to see what changed.
+
+## Opt-in Java compile check
+
+Build the isolated compiler image using the same trusted Forge fixture. It copies that fixture’s Java 16 toolchain and development classpath without running the uploaded build scripts.
+
+```sh
+sh infra/forge/build-source-compiler.sh
+SOURCE_ANALYSIS_ENABLED=true SOURCE_COMPILE_ENABLED=true docker compose up --build --wait
+```
+
+Select **Also check Java compilation** when you submit a source ZIP. The report shows compilation diagnostics from the selected Java files. The compiler disables annotation processing, produces no downloadable file, and deliberately omits the mod’s own build scripts and private dependencies. Projects with multiple main source directories need module-by-module checks. A successful result confirms Java compilation only.
+
+## Make a reviewable patch from your edits
+
+If you have an original source ZIP and your own revised source ZIP, use the local patch preview to turn supported source and loader-manifest changes into a standard Git patch. The command does not modify either ZIP. It omits build scripts, binaries and licence files.
+
+```sh
+PYTHONPATH=services/worker python3 -m processor.patch_preview original.zip revised.zip > review.patch
+```
+
+Review the patch in an editor. It can show Java, Kotlin and Scala text changes even though the source analyzer checks Java. Compilation and in-game testing are separate.
 
 - [ForgeGradle development setup](https://docs.minecraftforge.net/en/fg-5.x/gettingstarted/)
 - [JavaParser](https://github.com/javaparser/javaparser)

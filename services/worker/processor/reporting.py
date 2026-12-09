@@ -1,5 +1,8 @@
 from modcontracts.report import CompatibilityReport, Finding, InputEvidence, Lookup, Metadata, Target
 
+from modcontracts.source_report import SourceAnalysis, SourceCompatibilityReport, SourceFinding, SourceScan
+
+from .source_readiness import assess_dependency, loader_readiness
 from .version_ranges import includes_version
 
 LIMITATIONS = [
@@ -85,3 +88,37 @@ def build_report(input_evidence: InputEvidence, metadata: Metadata, lookup: Look
     if lookup.match_method == "user_selected":
         limitations.append("You selected this project. The release lookup does not verify that the uploaded file belongs to it.")
     return CompatibilityReport(input_evidence=input_evidence, target=target, metadata=metadata, official_release_lookup=lookup, findings=findings, limitations=limitations)
+
+
+
+def build_source_report(
+    input_evidence: InputEvidence, scan: SourceScan, release: Lookup | None,
+) -> SourceCompatibilityReport:
+    target = Target()
+    assessed: list[SourceFinding] = []
+    loaders = {finding.symbol for finding in scan.findings if finding.code == "source_loader_detected"}
+    loader = loader_readiness(loaders)
+    if loader is not None:
+        code, message = loader
+        assessed.append(SourceFinding(file="", line=1, column=1, code=code, symbol=message))
+    for declaration in scan.declarations:
+        result = assess_dependency(
+            declaration.loader, declaration.id, declaration.constraint, required=declaration.required,
+            minecraft=target.minecraft, forge=target.forge,
+        )
+        if result is not None:
+            code, message = result
+            # Keep each module/manifest's evidence separate, even when dependency names match.
+            if declaration.owner:
+                message = f"{declaration.owner}: {message}"
+            assessed.append(SourceFinding(
+                file=declaration.file, line=declaration.line, column=declaration.column, code=code, symbol=message,
+            ))
+
+    # Older parser images do not provide dependency declarations. Keep their original findings.
+    analysis = SourceAnalysis.model_validate(scan.model_dump(exclude={"declarations"}))
+    analysis = analysis.model_copy(update={
+        "findings": (assessed + analysis.findings)[:1000],
+        "findingCount": len(assessed) + analysis.findingCount,
+    })
+    return SourceCompatibilityReport(input_evidence=input_evidence, source_analysis=analysis, official_release_lookup=release)

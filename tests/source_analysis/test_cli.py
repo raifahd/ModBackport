@@ -50,6 +50,16 @@ class SourceAnalysisTests(unittest.TestCase):
                 "package net.minecraftforge.common; public class Partial extends third.party.Unindexed {}"
             ),
             "third/party/Unindexed.java": "package third.party; public class Unindexed {}",
+            "third/party/MustNotRunProcessor.java": """
+package third.party;
+@javax.annotation.processing.SupportedAnnotationTypes("*")
+public class MustNotRunProcessor extends javax.annotation.processing.AbstractProcessor {
+    public boolean process(java.util.Set<? extends javax.lang.model.element.TypeElement> annotations,
+                           javax.annotation.processing.RoundEnvironment round) {
+        throw new AssertionError("Compile checks must disable annotation processors.");
+    }
+}
+""",
             "third/party/LibraryParent.java": (
                 "package third.party; public class LibraryParent { public void inheritedLibraryMethod() {} }"
             ),
@@ -70,6 +80,10 @@ class SourceAnalysisTests(unittest.TestCase):
             for file in classes.rglob("*.class"):
                 if file.name != "Unindexed.class":
                     output.write(file, file.relative_to(classes))
+            output.writestr(
+                "META-INF/services/javax.annotation.processing.Processor",
+                "third.party.MustNotRunProcessor\n",
+            )
         self.classpath.write_text(str(jar) + "\n")
         self.run_tool("index", self.classpath, self.index)
 
@@ -372,9 +386,76 @@ mandatory = false
         self.assertEqual(summary, {
             "source_manifest_unreadable": (malformed, ""),
             "source_licence_file": ("project/LICENSE.md", ""),
+            "source_loader_detected": (valid, "forge"),
             "source_licence_declaration": (valid, "All Rights Reserved"),
             "source_dependency_required": (valid, "dragons → faunaengine [1.3,)"),
             "source_dependency_optional": (valid, "dragons → optionalmod"),
         })
         self.assertNotIn("licence body stays private", result.stdout)
         self.assertEqual(report["parsedFiles"], 1)
+
+    def test_recognizes_multiple_loader_modules(self):
+        self.build_index()
+        source_zip = self.root / "workspace.zip"
+        manifests = {
+            "forge/src/main/resources/META-INF/mods.toml": (
+                'modLoader="javafml"\nloaderVersion="[37,)"\n[[dependencies.example]]\n'
+                'modId="minecraft"\nmandatory=true\nversionRange="[1.17.1]"\n'
+            ),
+            "neo/src/main/resources/META-INF/mods.toml": (
+                'modLoader="javafml"\n[[dependencies.example]]\nmodId="neoforge"\n'
+                'type="required"\nversionRange="[21,)"\n'
+            ),
+            "fabric/src/main/resources/fabric.mod.json": json.dumps({
+                "id": "example_fabric",
+                "license": ["MIT", "Apache-2.0"],
+                "depends": {"minecraft": [">=1.19", "1.20"], "fabric-api": "*"},
+                "suggests": {"extras": ">=2"},
+            }),
+            "quilt/src/main/resources/quilt.mod.json": json.dumps({"quilt_loader": {"id": "example_quilt"}}),
+        }
+        with ZipFile(source_zip, "w") as output:
+            output.writestr("common/src/main/java/Example.java", "class Example {}")
+            for path, content in manifests.items():
+                output.writestr(path, content)
+        result = json.loads(self.run_tool("scan", self.index, source_zip).stdout)
+        detected = {finding["file"]: finding["symbol"] for finding in result["findings"] if finding["code"] == "source_loader_detected"}
+        for module, path in zip(("forge", "neoforge", "fabric", "quilt"), manifests):
+            self.assertEqual(detected[path], module)
+        declarations = {(item["loader"], item["id"], item["required"]): item["constraint"] for item in result["declarations"]}
+        self.assertEqual(declarations[("forge", "javafml", True)], "[37,)")
+        self.assertEqual(declarations[("forge", "minecraft", True)], "[1.17.1]")
+        self.assertEqual(declarations[("fabric", "minecraft", True)], ">=1.19 || 1.20")
+        self.assertEqual(declarations[("fabric", "extras", False)], ">=2")
+        self.assertEqual(declarations[("neoforge", "neoforge", True)], "[21,)")
+
+    def test_compile_check_compiles_main_java_without_running_the_build_script(self):
+        self.build_index()
+        bundle = self.root / "source.zip"
+        source = "import net.minecraft.world.level.Level; class Probe { int check(Level level) { return level.getBlock(1); } }"
+        with ZipFile(bundle, "w") as output:
+            output.writestr("project/src/main/java/Probe.java", source)
+            output.writestr("project/src/test/java/Broken.java", "this is not valid Java")
+            output.writestr("project/build.gradle", "throw new RuntimeException('build scripts must stay untouched')")
+        report = json.loads(self.run_tool("compile", self.classpath, bundle).stdout)
+        self.assertEqual((report["status"], report["files"], report["errors"]), ("passed", 1, 0))
+        self.assertFalse(list(self.root.glob("Probe.class")))
+        with ZipFile(bundle, "w") as output:
+            output.writestr("project/src/main/java/Probe.java", source.replace("getBlock", "missingBlock"))
+        worker = [*self.command, "compile-stdin", str(self.classpath)]
+        result = subprocess.run(worker, input=bundle.read_bytes(), capture_output=True, check=True, timeout=20)
+        failure = json.loads(result.stdout)["compile_check"]
+        self.assertEqual(failure["status"], "failed")
+        self.assertEqual(failure["errors"], 1)
+        self.assertEqual(failure["diagnostics"][0]["file"], "project/src/main/java/Probe.java")
+        self.assertIn("missingBlock", failure["diagnostics"][0]["message"])
+
+    def test_compile_check_does_not_claim_support_for_multiple_modules(self):
+        self.build_index()
+        bundle = self.root / "multi.zip"
+        with ZipFile(bundle, "w") as output:
+            output.writestr("one/src/main/java/First.java", "class First {}")
+            output.writestr("two/src/main/java/Second.java", "class Second {}")
+        result = json.loads(self.run_tool("compile", self.classpath, bundle).stdout)
+        self.assertEqual(result["status"], "not_run")
+        self.assertIn("Several main Java", result["detail"])

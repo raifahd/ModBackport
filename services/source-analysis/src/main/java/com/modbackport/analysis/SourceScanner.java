@@ -31,7 +31,8 @@ final class SourceScanner {
         int unparsedFiles,
         int findingCount,
         List<Finding> findings,
-        List<String> limitations
+        List<String> limitations,
+        List<SourceMetadata.Declaration> declarations
     ) {}
 
     private final JavaParser parser = new JavaParser(new ParserConfiguration()
@@ -44,10 +45,10 @@ final class SourceScanner {
         }
     }
 
-    private Report scan(List<SourceFiles.Entry> sources, TargetIndex target, List<Finding> metadata) throws IOException {
-        var findings = new ArrayList<>(metadata);
+    private Report scan(List<SourceFiles.Entry> sources, TargetIndex target, SourceMetadata.Evidence metadata) throws IOException {
+        var findings = new ArrayList<>(metadata.findings());
         int unparsed = 0;
-        int findingCount = metadata.size();
+        int findingCount = metadata.findings().size();
         for (var source : sources) {
             String filename = source.path();
             if (source.size() > SourceFiles.MAX_FILE_BYTES) {
@@ -80,7 +81,7 @@ final class SourceScanner {
             "Reports missing names under official mappings. Source using other mappings needs remapping first.",
             "Dependency and licence evidence comes from source manifests and file names. Dependencies were not resolved, and permission to modify or redistribute was not verified.",
             "Compilation and gameplay were not tested."
-        ));
+        ), metadata.declarations());
     }
 
     private static List<Finding> findTypes(String file, CompilationUnit source, TargetIndex target) {
