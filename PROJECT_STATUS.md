@@ -97,3 +97,9 @@ Milestone one is in implementation and verification. The public release acceptan
 - Extended the trusted Forge fixture to export its exact compile classpath. GitHub now runs synthetic source analysis tests on ordinary pushes and checks the real Forge index when the optional Forge job is selected.
 - Compiled with `javac --release 16` on the local JDK using matching cached JavaParser, ASM and Gson versions. Both source analysis fixture tests and all 17 inspection unit tests passed. Maven packaging is pending a CI run because Maven is unavailable locally and the updated Docker smoke build returned socket permission denied.
 - Source analysis covers named types. Method and field analysis, private source intake, and compilation or gameplay testing of uploaded mods remain pending.
+
+## 2026-12-09 · Maven rate-limit recovery
+
+- The first hosted source-analysis job reported HTTP 429 from Maven Central while resolving the resources plugin, before compilation or tests.
+- The workflow now caches Maven downloads, waits 30 then 60 seconds before retrying a 429, and stops immediately for other failures. The optional Forge job uses the analyzer already built and tested in the same run.
+- Locally verified workflow YAML and shell syntax. A simulated Maven command verified recovery, immediate failure for a compilation error, and the three-attempt limit. Both source analyzer fixture tests passed again after compiling with `javac --release 16`. Hosted verification of the updated workflow is pending.

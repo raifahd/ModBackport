@@ -121,13 +121,45 @@ jobs:
       - uses: actions/checkout@v7.0.1
         with:
           persist-credentials: false
-      - name: Compile the analyzer and test it against a position-aware fixture
+      - uses: actions/setup-java@v6
+        with:
+          distribution: temurin
+          java-version: '21'
+          cache: maven
+          cache-dependency-path: services/source-analysis/pom.xml
+      - name: Package the analyzer
+        timeout-minutes: 7
+        shell: bash
         run: |
-          mvn --batch-mode --file services/source-analysis/pom.xml package
-          python3 -m unittest discover -s tests/source_analysis -v
+          log="$RUNNER_TEMP/source-analysis-maven.log"
+          for attempt in 1 2 3; do
+            if mvn --batch-mode --no-transfer-progress --update-snapshots \
+              --file services/source-analysis/pom.xml package 2>&1 | tee "$log"; then
+              exit 0
+            fi
+
+            if ! grep -Eiq 'status code: *429|429[[:space:]]+\(?too many requests' "$log" || (( attempt == 3 )); then
+              exit 1
+            fi
+
+            delay=$((attempt * 30))
+            echo "Maven Central rate-limited the build. Retrying in ${delay}s."
+            sleep "$delay"
+          done
+      - name: Test the packaged analyzer with sample source
+        run: python3 -m unittest discover -s tests/source_analysis -v
+      - name: Save the tested analyzer for the Forge job
+        if: github.event_name == 'workflow_dispatch' && inputs.forge_smoke
+        uses: actions/upload-artifact@v7
+        with:
+          name: modbackport-source-analysis
+          path: services/source-analysis/target/source-analysis.jar
+          if-no-files-found: error
+          retention-days: 1
 
   forge:
     name: Build the trusted Java 16 and Forge 1.17.1 test mod
+    needs: source-analysis
     if: github.event_name == 'workflow_dispatch' && inputs.forge_smoke
     runs-on: ubuntu-24.04
     timeout-minutes: 30
@@ -135,13 +167,17 @@ jobs:
       - uses: actions/checkout@v7.0.1
         with:
           persist-credentials: false
+      - name: Download the analyzer tested earlier in this run
+        uses: actions/download-artifact@v8
+        with:
+          name: modbackport-source-analysis
+          path: ${{ runner.temp }}/modbackport-source-analysis
       - name: Verify pinned Forge build inputs and compile the fixture
         run: docker build --progress=plain --platform linux/amd64 -t modbackport-forge-smoke infra/forge
       - name: Check source analysis with the real Forge target index
         run: |
-          mvn --batch-mode --file services/source-analysis/pom.xml package
           docker run --rm --network none \
-            --volume "$PWD/services/source-analysis/target/source-analysis.jar:/source-analysis.jar:ro" \
+            --volume "$RUNNER_TEMP/modbackport-source-analysis/source-analysis.jar:/source-analysis.jar:ro" \
             modbackport-forge-smoke sh -ec '
               java -jar /source-analysis.jar index /smoke/build/analysis-classpath.txt /tmp/types.txt
               java -jar /source-analysis.jar scan /tmp/types.txt /smoke/src/main/java
