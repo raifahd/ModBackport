@@ -1,30 +1,110 @@
 package com.modbackport.analysis;
 
+import com.google.gson.Gson;
+import com.google.gson.JsonParseException;
 import java.io.IOException;
 import java.nio.file.Files;
 import java.nio.file.Path;
+import java.util.ArrayDeque;
 import java.util.ArrayList;
+import java.util.Arrays;
+import java.util.HashMap;
+import java.util.HashSet;
 import java.util.List;
+import java.util.Map;
 import java.util.Set;
+import java.util.TreeMap;
 import java.util.TreeSet;
+import java.util.function.BiPredicate;
 import java.util.jar.JarFile;
 import org.objectweb.asm.ClassReader;
+import org.objectweb.asm.ClassVisitor;
+import org.objectweb.asm.FieldVisitor;
+import org.objectweb.asm.MethodVisitor;
+import org.objectweb.asm.Opcodes;
+import org.objectweb.asm.Type;
 
 final class TargetIndex {
     static final String MAPPED_FORGE = "forge-1.17.1-37.1.1_mapped_official_1.17.1.jar";
-    private static final String FORMAT = "modbackport-types-v1 minecraft=1.17.1 forge=37.1.1 mappings=official";
+    private static final String TARGET = "minecraft=1.17.1 forge=37.1.1 mappings=official";
+    private static final String LEGACY_FORMAT = "modbackport-types-v1 " + TARGET;
     private static final Set<String> REQUIRED_TYPES = Set.of(
         "net.minecraft.world.level.Level",
         "net.minecraftforge.common.MinecraftForge",
         "net.minecraftforge.fml.common.Mod"
     );
 
+    private record StaticMethod(String name, int arity, boolean variadic) {
+        boolean accepts(int arguments) {
+            return variadic ? arguments >= arity - 1 : arguments == arity;
+        }
+    }
+
+    private record TypeMembers(List<String> parents, Set<String> staticFields, List<StaticMethod> staticMethods) {}
+
+    private record Catalog(int version, String target, Map<String, TypeMembers> types) {}
+
+    private final Set<String> names = new HashSet<>();
+    private final Map<String, TypeMembers> members = new HashMap<>();
+
+    private TargetIndex(Set<String> names) throws IOException {
+        if (!names.containsAll(REQUIRED_TYPES)) {
+            throw new IOException("The target index is missing the expected Minecraft and Forge API classes.");
+        }
+        for (String name : names) {
+            this.names.add(name);
+            this.names.add(name.replace('$', '.'));
+        }
+    }
+
     static boolean inScope(String name) {
         return name.startsWith("net.minecraft.") || name.startsWith("net.minecraftforge.");
     }
 
+    boolean hasType(String name) {
+        return names.contains(name);
+    }
+
+    boolean hasMemberData() {
+        return !members.isEmpty();
+    }
+
+    boolean missingStaticMethod(String owner, String name, int arity) {
+        return isMissing(owner, (typeName, type) -> type.staticMethods.stream().anyMatch(
+            method -> method.name.equals(name) && method.accepts(arity)
+        ));
+    }
+
+    boolean missingStaticFieldOrType(String owner, String name) {
+        return isMissing(owner, (typeName, type) -> type.staticFields.contains(name) || hasType(typeName + "." + name));
+    }
+
+    boolean missingStaticImport(String owner, String name) {
+        return isMissing(owner, (typeName, type) -> type.staticFields.contains(name) || hasType(typeName + "." + name)
+            || type.staticMethods.stream().anyMatch(method -> method.name.equals(name)));
+    }
+
+    private boolean isMissing(String owner, BiPredicate<String, TypeMembers> contains) {
+        var pending = new ArrayDeque<String>();
+        var seen = new HashSet<String>();
+        pending.add(owner);
+        while (!pending.isEmpty()) {
+            String name = pending.removeFirst();
+            if (!seen.add(name) || name.equals("java.lang.Object")) {
+                continue;
+            }
+            var type = members.get(name);
+            // Version-one indexes and ancestors outside the catalog cannot prove absence.
+            if (type == null || contains.test(name, type)) {
+                return false;
+            }
+            pending.addAll(type.parents);
+        }
+        return true;
+    }
+
     static void build(Path classpathFile, Path output) throws IOException {
-        var types = new TreeSet<String>();
+        var types = new TreeMap<String, TypeMembers>();
         boolean mappedForgeFound = false;
         for (String entry : Files.readAllLines(classpathFile)) {
             if (entry.isBlank() || !entry.endsWith(".jar")) {
@@ -45,10 +125,10 @@ final class TargetIndex {
                     .iterator();
                 while (entries.hasNext()) {
                     try (var stream = jar.getInputStream(entries.next())) {
-                        String binaryName = new ClassReader(stream).getClassName().replace('/', '.');
-                        if (inScope(binaryName)) {
-                            types.add(binaryName);
-                            types.add(binaryName.replace('$', '.'));
+                        var reader = new ClassReader(stream);
+                        String name = qualified(reader.getClassName());
+                        if (inScope(name) && !types.containsKey(name)) {
+                            types.put(name, readMembers(reader));
                         }
                     }
                 }
@@ -57,27 +137,64 @@ final class TargetIndex {
         if (!mappedForgeFound) {
             throw new IOException("Expected the mapped Forge 1.17.1-37.1.1 development archive on the classpath.");
         }
-        checkCoverage(types);
-        var lines = new ArrayList<>(types);
-        lines.add(0, FORMAT);
-        Files.write(output, lines);
+        new TargetIndex(types.keySet());
+        Files.writeString(output, new Gson().toJson(new Catalog(2, TARGET, types)) + "\n");
     }
 
-    static Set<String> read(Path file) throws IOException {
-        List<String> lines = Files.readAllLines(file);
-        if (lines.isEmpty() || !lines.get(0).equals(FORMAT)) {
-            throw new IOException("Expected a Forge 1.17.1 type index with official mappings.");
+    static TargetIndex read(Path file) throws IOException {
+        String contents = Files.readString(file);
+        if (contents.lines().findFirst().orElse("").equals(LEGACY_FORMAT)) {
+            return new TargetIndex(new HashSet<>(contents.lines().skip(1).toList()));
         }
-        Set<String> types = new TreeSet<>(lines.subList(1, lines.size()));
-        checkCoverage(types);
-        return types;
-    }
-
-    private static void checkCoverage(Set<String> types) throws IOException {
-        if (!types.containsAll(REQUIRED_TYPES)) {
-            throw new IOException("The target index is missing the expected Minecraft and Forge API classes.");
+        try {
+            var catalog = new Gson().fromJson(contents, Catalog.class);
+            if (catalog != null && catalog.version == 2 && TARGET.equals(catalog.target) && catalog.types != null) {
+                var index = new TargetIndex(catalog.types.keySet());
+                for (var entry : catalog.types.entrySet()) {
+                    var type = entry.getValue();
+                    if (type == null || type.parents == null || type.staticFields == null || type.staticMethods == null) {
+                        throw new IOException("The target API index has an incomplete class entry.");
+                    }
+                    index.members.put(entry.getKey(), type);
+                    index.members.putIfAbsent(entry.getKey().replace('$', '.'), type);
+                }
+                return index;
+            }
+        } catch (JsonParseException exception) {
+            throw new IOException("The target API index is invalid.", exception);
         }
+        throw new IOException("Expected a Forge 1.17.1 API index with official mappings.");
     }
 
-    private TargetIndex() {}
+    private static TypeMembers readMembers(ClassReader reader) {
+        var parents = new ArrayList<String>();
+        if (reader.getSuperName() != null) {
+            parents.add(qualified(reader.getSuperName()));
+        }
+        Arrays.stream(reader.getInterfaces()).map(TargetIndex::qualified).forEach(parents::add);
+        var fields = new TreeSet<String>();
+        var methods = new ArrayList<StaticMethod>();
+        reader.accept(new ClassVisitor(Opcodes.ASM9) {
+            @Override
+            public FieldVisitor visitField(int access, String name, String descriptor, String signature, Object value) {
+                if ((access & Opcodes.ACC_STATIC) != 0) {
+                    fields.add(name);
+                }
+                return null;
+            }
+
+            @Override
+            public MethodVisitor visitMethod(int access, String name, String descriptor, String signature, String[] exceptions) {
+                if ((access & Opcodes.ACC_STATIC) != 0 && !name.equals("<clinit>")) {
+                    methods.add(new StaticMethod(name, Type.getArgumentCount(descriptor), (access & Opcodes.ACC_VARARGS) != 0));
+                }
+                return null;
+            }
+        }, ClassReader.SKIP_CODE | ClassReader.SKIP_DEBUG | ClassReader.SKIP_FRAMES);
+        return new TypeMembers(parents, fields, methods);
+    }
+
+    private static String qualified(String name) {
+        return name.replace('/', '.');
+    }
 }

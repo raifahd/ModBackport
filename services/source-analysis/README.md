@@ -1,6 +1,6 @@
 # Forge 1.17.1 source analysis
 
-The command-line tool reads local Java source and reports Minecraft or Forge class names that are absent from the Forge 1.17.1 development classpath. Each finding includes a relative file name, a line and a column. Use source you are authorized to inspect. The public dashboard still accepts JAR inspections only.
+The command-line tool reads local Java source and reports missing Minecraft or Forge class names, static calls, and static fields against the Forge 1.17.1 development classpath. Each finding includes a relative file name, a line and a column. Use source you are authorized to inspect. The public dashboard still accepts JAR inspections only.
 
 ## Build and run
 
@@ -25,9 +25,9 @@ java -Xmx256m -jar services/source-analysis/target/source-analysis.jar scan \
   /tmp/modbackport-forge-1.17.1-types.txt /path/to/mod/src/main/java
 ```
 
-The scanner parses Java syntax through Java 21. It checks explicit imports, static import owners, and fully qualified type and annotation names. It reports files it could not parse and includes up to 1,000 findings. The report also carries the total finding count. A missing type means the name is absent from the index under Mojang's official names. Source using different names needs to be remapped first.
+The scanner parses Java syntax through Java 21. It checks explicit imports, fully qualified type and annotation names, and selected static member references. Calls through a named type use the method name and argument count, including variable-length argument lists. The scanner skips member checks when it cannot establish the type or when the target index lacks information about a parent type. It reports files it could not parse and includes up to 1,000 findings. The report also carries the total finding count. A missing type means the name is absent from the index under Mojang's official names. Source using different names needs to be remapped first.
 
-The current checks do not resolve wildcard imports, inferred types, method calls, fields, or third-party dependencies. The scan never invokes an uploaded build script or executes the source. A clean report still needs a build and gameplay testing. GitHub can check the analyzer against the real Forge target through the optional Forge smoke run.
+Instance calls, argument type matching, access permissions, wildcard imports, and third-party dependency checks remain outside this scan. Rebuild a type-only index from an older analyzer to enable static member checks. The scan never invokes an uploaded build script or executes the source. A clean report still needs a build and gameplay testing. GitHub can check the analyzer against the real Forge target through the optional Forge smoke run.
 
 - [ForgeGradle development setup](https://docs.minecraftforge.net/en/fg-5.x/gettingstarted/)
 - [JavaParser](https://github.com/javaparser/javaparser)

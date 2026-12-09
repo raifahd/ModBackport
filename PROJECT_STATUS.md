@@ -103,3 +103,20 @@ Milestone one is in implementation and verification. The public release acceptan
 - The first hosted source-analysis job reported HTTP 429 from Maven Central while resolving the resources plugin, before compilation or tests.
 - The workflow now caches Maven downloads, waits 30 then 60 seconds before retrying a 429, and stops immediately for other failures. The optional Forge job uses the analyzer already built and tested in the same run.
 - Locally verified workflow YAML and shell syntax. A simulated Maven command verified recovery, immediate failure for a compilation error, and the three-attempt limit. Both source analyzer fixture tests passed again after compiling with `javac --release 16`. Hosted verification of the updated workflow is pending.
+
+## 2026-12-09 · Hosted source analyzer checks passed
+
+- The user confirmed that the GitHub run succeeded after the Maven retry and cache change. The ordinary workflow packages the Java analyzer and verifies its file and line findings on sample source.
+- The optional Forge job now builds the real target index and scans the trusted fixture with that same analyzer. A successful run of the updated optional job has not yet been reported.
+
+## 2026-12-09 · Source analyzer verified against Forge 1.17.1
+
+- The user confirmed that the updated optional Forge job succeeded. The job built the trusted fixture on Java 16, generated the type index from its actual Forge 37.1.1 development classpath, and used the same CI-tested analyzer to scan the fixture source.
+- This confirms the real target-index workflow for the trusted fixture. Milestone two remains in development. Private source uploads, method and field checks, and builds or game tests of uploaded mods are still pending.
+
+## 2026-12-09 · Static method and field checks added
+
+- The analyzer now records static methods and fields from the trusted Forge classes. It reports file and line findings when a static import, a clearly named static field or nested type, or a static method with the given argument count is missing. If a required parent type is outside the index, the analyzer skips the uncertain finding.
+- Existing type-only indexes still work. Rebuild the index to enable member checks. The optional Forge job now verifies that `MinecraftForge.EVENT_BUS` is recognized and an intentionally absent static method is reported.
+- Compiled locally with `javac --release 16`. All four source-analysis tests and 17 inspection tests passed, as did workflow syntax, Compose configuration and `git diff --check`. The updated real Forge test is pending a hosted run.
+- Source uploads through the dashboard, instance calls, argument type matching, patch generation, and builds of uploaded mods remain pending.

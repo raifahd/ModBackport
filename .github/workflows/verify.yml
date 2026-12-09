@@ -181,5 +181,23 @@ jobs:
             modbackport-forge-smoke sh -ec '
               java -jar /source-analysis.jar index /smoke/build/analysis-classpath.txt /tmp/types.txt
               java -jar /source-analysis.jar scan /tmp/types.txt /smoke/src/main/java
+              mkdir /tmp/member-probe
+              printf "%s\n" "import net.minecraftforge.common.MinecraftForge;" \
+                "class Probe { void check() { Object bus = MinecraftForge.EVENT_BUS; MinecraftForge.modbackportMissingProbe(); } }" \
+                > /tmp/member-probe/Probe.java
+              java -jar /source-analysis.jar scan /tmp/types.txt /tmp/member-probe
             ' > "$RUNNER_TEMP/source-analysis.json"
-          python3 -c 'import json, sys; report = json.load(open(sys.argv[1])); assert report["parsedFiles"] == 1 and report["findingCount"] == 0, report' "$RUNNER_TEMP/source-analysis.json"
+          python3 - "$RUNNER_TEMP/source-analysis.json" <<'PYTHON'
+          import json
+          from pathlib import Path
+          import sys
+
+          content = Path(sys.argv[1]).read_text()
+          decoder = json.JSONDecoder()
+          fixture, end = decoder.raw_decode(content)
+          probe = json.loads(content[end:])
+          assert fixture["parsedFiles"] == 1 and fixture["findingCount"] == 0, fixture
+          assert [(item["code"], item["symbol"]) for item in probe["findings"]] == [
+              ("target_static_method_missing", "net.minecraftforge.common.MinecraftForge.modbackportMissingProbe"),
+          ], probe
+          PYTHON

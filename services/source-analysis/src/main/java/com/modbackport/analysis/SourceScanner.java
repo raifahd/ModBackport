@@ -41,7 +41,7 @@ final class SourceScanner {
         .setLanguageLevel(ParserConfiguration.LanguageLevel.JAVA_21)
         .setAttributeComments(false));
 
-    Report scan(Path root, Set<String> targetTypes) throws IOException {
+    Report scan(Path root, TargetIndex target) throws IOException {
         if (!Files.isDirectory(root, NOFOLLOW_LINKS)) {
             throw new IOException("Expected a local source directory.");
         }
@@ -81,21 +81,23 @@ final class SourceScanner {
                 addFinding(findings, new Finding(filename, 1, 1, "source_parse_failed", ""));
                 continue;
             }
-            var fileFindings = findTypes(filename, parsed.getResult().orElseThrow(), targetTypes);
+            var fileFindings = findTypes(filename, parsed.getResult().orElseThrow(), target);
             findingCount += fileFindings.size();
             for (Finding finding : fileFindings) {
                 addFinding(findings, finding);
             }
         }
         return new Report(1, "1.17.1", "37.1.1", "official", sources.size() - unparsed, unparsed, findingCount, findings, List.of(
-            "Checks explicit imports and qualified type names against the supplied target index.",
-            "Wildcard imports, inferred types, methods, fields, reflection and third-party dependencies need separate analysis.",
+            target.hasMemberData()
+                ? "Checks explicit imports, qualified types, and selected static calls and fields against the supplied target index."
+                : "This index only supports type checks. Rebuild it to check static methods and fields.",
+            "Static call checks compare name and argument count. Instance members, argument types, access rules, wildcard imports and third-party APIs need separate analysis.",
             "Reports missing names under official mappings. Source using other mappings needs remapping first.",
             "Compilation and gameplay were not tested."
         ));
     }
 
-    private static List<Finding> findTypes(String file, CompilationUnit source, Set<String> targetTypes) {
+    private static List<Finding> findTypes(String file, CompilationUnit source, TargetIndex target) {
         var findings = new HashSet<Finding>();
         source.getImports().forEach(declaration -> {
             String name = declaration.getNameAsString();
@@ -103,7 +105,7 @@ final class SourceScanner {
                 name = name.substring(0, Math.max(0, name.lastIndexOf('.')));
             }
             if (declaration.isStatic() || !declaration.isAsterisk()) {
-                check(file, declaration.getName(), name, targetTypes, findings);
+                check(file, declaration.getName(), name, target, findings);
             }
         });
         for (var type : source.findAll(ClassOrInterfaceType.class)) {
@@ -114,18 +116,19 @@ final class SourceScanner {
                 .filter(scope -> scope == type)
                 .isPresent();
             if (!scopeOfAnotherType) {
-                check(file, type, type.getNameWithScope(), targetTypes, findings);
+                check(file, type, type.getNameWithScope(), target, findings);
             }
         }
         for (var annotation : source.findAll(AnnotationExpr.class)) {
-            check(file, annotation.getName(), annotation.getNameAsString(), targetTypes, findings);
+            check(file, annotation.getName(), annotation.getNameAsString(), target, findings);
         }
+        StaticReferences.collect(file, source, target, findings);
         return findings.stream().sorted(Comparator.comparingInt(Finding::line)
             .thenComparingInt(Finding::column).thenComparing(Finding::symbol)).toList();
     }
 
-    private static void check(String file, Node node, String name, Set<String> targetTypes, Set<Finding> findings) {
-        if (!TargetIndex.inScope(name) || targetTypes.contains(name)) {
+    private static void check(String file, Node node, String name, TargetIndex target, Set<Finding> findings) {
+        if (!TargetIndex.inScope(name) || target.hasType(name)) {
             return;
         }
         node.getBegin().ifPresent(position -> findings.add(

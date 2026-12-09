@@ -31,8 +31,18 @@ class SourceAnalysisTests(unittest.TestCase):
         sources = {
             "net/minecraft/world/level/Level.java": "package net.minecraft.world.level; public class Level {}",
             "net/minecraftforge/common/MinecraftForge.java": (
-                "package net.minecraftforge.common; public class MinecraftForge { public static class Nested {} }"
+                "package net.minecraftforge.common; public class MinecraftForge extends ForgeParent {"
+                " public static class Nested {} public static int EVENT_BUS; public static void hook(int count) {} }"
             ),
+            "net/minecraftforge/common/ForgeParent.java": (
+                "package net.minecraftforge.common; public class ForgeParent {"
+                " public static final int INHERITED = 1; public static void log(String... args) {}"
+                " public static class ParentNested {} }"
+            ),
+            "net/minecraftforge/common/Partial.java": (
+                "package net.minecraftforge.common; public class Partial extends third.party.Unindexed {}"
+            ),
+            "third/party/Unindexed.java": "package third.party; public class Unindexed {}",
             "net/minecraftforge/fml/common/Mod.java": (
                 "package net.minecraftforge.fml.common; public @interface Mod {}"
             ),
@@ -98,3 +108,61 @@ class Example {
         self.assertEqual(report["parsedFiles"], 0)
         self.assertEqual([f["code"] for f in report["findings"]], ["source_parse_failed"])
         self.assertEqual(report["findings"][0]["file"], "Invalid.java")
+
+    def test_reports_missing_static_members_and_counts_arguments(self):
+        self.build_index()
+        (self.input / "Members.java").write_text("""import net.minecraftforge.common.MinecraftForge;
+import net.minecraftforge.common.Partial;
+import static net.minecraftforge.common.MinecraftForge.INHERITED;
+import static net.minecraftforge.common.MinecraftForge.ParentNested;
+import static net.minecraftforge.common.MinecraftForge.removedImport;
+class Members {
+    void inspect(MinecraftForge value) {
+        MinecraftForge.hook(1);
+        MinecraftForge.hook();
+        MinecraftForge.log();
+        MinecraftForge.log("one", "two");
+        net.minecraftforge.common.MinecraftForge.removedCall();
+        int existing = MinecraftForge.EVENT_BUS;
+        int inherited = MinecraftForge.INHERITED;
+        int removed = MinecraftForge.REMOVED_FIELD;
+        Object nested = MinecraftForge.Nested.class;
+        Partial.someMember();
+        value.anInstanceCall();
+    }
+}
+""")
+        report = json.loads(self.run_tool("scan", self.index, self.input).stdout)
+        self.assertEqual([(f["line"], f["code"], f["symbol"].split(".")[-1]) for f in report["findings"]], [
+            (5, "target_static_import_missing", "removedImport"),
+            (9, "target_static_method_missing", "hook"),
+            (12, "target_static_method_missing", "removedCall"),
+            (15, "target_static_field_or_type_missing", "REMOVED_FIELD"),
+        ])
+
+    def test_skips_shadowed_owners_and_handles_old_indexes(self):
+        self.build_index()
+        (self.input / "Shadowed.java").write_text("""import net.minecraftforge.common.MinecraftForge;
+class Shadowed {
+    void inspect(Object MinecraftForge) {
+        MinecraftForge.notAStaticCall();
+    }
+}
+""")
+        (self.input / "Unshadowed.java").write_text("""import net.minecraftforge.common.MinecraftForge;
+class Unshadowed {
+    void inspect() {
+        MinecraftForge.missingMethod();
+    }
+}
+""")
+        report = json.loads(self.run_tool("scan", self.index, self.input).stdout)
+        self.assertEqual([f["file"] for f in report["findings"]], ["Unshadowed.java"])
+        self.index.write_text(
+            "modbackport-types-v1 minecraft=1.17.1 forge=37.1.1 mappings=official\n"
+            "net.minecraft.world.level.Level\n"
+            "net.minecraftforge.common.MinecraftForge\n"
+            "net.minecraftforge.fml.common.Mod\n"
+        )
+        old_report = json.loads(self.run_tool("scan", self.index, self.input).stdout)
+        self.assertEqual(old_report["findingCount"], 0)
