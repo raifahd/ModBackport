@@ -77,6 +77,21 @@ class CandidateArtifact(ReportModel):
     sha256: str
 
 
+class SourceChange(ReportModel):
+    file: str = Field(max_length=1024)
+    line: int = Field(ge=1)
+    method: Literal["parse", "withDefaultNamespace", "fromNamespaceAndPath"]
+
+
+class AdaptationResult(ReportModel):
+    changes: list[SourceChange] = Field(max_length=1000)
+
+
+class AdaptedSource(AdaptationResult):
+    size: int
+    sha256: str
+
+
 GameTestStatus = Literal["not_run", "passed", "failed"]
 
 
@@ -94,5 +109,7 @@ class SourceCompatibilityReport(ReportModel):
     compile_check: SourceCompileResult | None = None
     build_detail: str | None = None
     candidate: CandidateArtifact | None = None
+    adaptation_detail: str | None = None
+    adapted_source: AdaptedSource | None = None
     verification: SourceVerification = Field(default_factory=SourceVerification)
     game_test_recorded_at: datetime | None = None

@@ -1,6 +1,7 @@
 package com.modbackport.analysis;
 
 import com.google.gson.GsonBuilder;
+import java.io.DataOutputStream;
 import java.io.IOException;
 import java.nio.charset.StandardCharsets;
 import java.nio.file.Files;
@@ -62,6 +63,33 @@ public final class Main {
     }
 
     public static void main(String[] args) {
+        if (args.length == 1 && args[0].equals("adapt-stdin")) {
+            try {
+                processStdin(zip -> {
+                    Path revised = zip.resolveSibling("adapted.zip");
+                    try {
+                        var result = new SourceAdaptation().adapt(zip, revised);
+                        byte[] metadata = new GsonBuilder().create().toJson(result).getBytes(StandardCharsets.UTF_8);
+                        if (metadata.length > WORKER_OUTPUT_LIMIT) {
+                            throw new IOException("The adaptation report exceeds its size limit.");
+                        }
+                        var output = new DataOutputStream(System.out);
+                        output.writeInt(metadata.length);
+                        output.write(metadata);
+                        if (!result.changes().isEmpty()) {
+                            Files.copy(revised, output);
+                        }
+                        output.flush();
+                    } finally {
+                        Files.deleteIfExists(revised);
+                    }
+                });
+            } catch (IOException failure) {
+                System.err.println("The source adaptation worker could not finish.");
+                System.exit(1);
+            }
+            return;
+        }
         if (args.length == 4 && args[0].equals("adapt") && args[1].equals("--authorized")) {
             try {
                 Path output = Path.of(args[3]).toAbsolutePath();

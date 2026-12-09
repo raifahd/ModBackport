@@ -13,10 +13,10 @@ from modbackport.jobs import event, retry, transition
 from modbackport.models import Job, Report, Upload
 from modbackport.modrinth import lookup
 from modcontracts.report import CompatibilityReport, InputEvidence, RecoveredSource
-from modcontracts.source_report import CandidateArtifact, SourceCompatibilityReport, SourceCompileResult
+from modcontracts.source_report import AdaptedSource, CandidateArtifact, SourceCompatibilityReport, SourceCompileResult
 from .archive import InvalidArchive
 from .reporting import build_report, build_source_report
-from .sandbox import build_candidate, compile_source, inspect, inspect_source, recover_source
+from .sandbox import adapt_source, build_candidate, compile_source, inspect, inspect_source, recover_source
 
 log = logging.getLogger(__name__)
 app = Celery("modbackport", broker=REDIS_URL)
@@ -38,6 +38,7 @@ class Claim:
     compile_requested: bool
     build_requested: bool
     recovery_requested: bool
+    adaptation_requested: bool
 
 
 def claim(job_id: UUID, attempt: int) -> Claim | None:
@@ -63,6 +64,7 @@ def claim(job_id: UUID, attempt: int) -> Claim | None:
             compile_requested=job.compile_requested,
             build_requested=job.build_requested,
             recovery_requested=job.recovery_requested,
+            adaptation_requested=job.adaptation_requested,
         )
 
 
@@ -79,6 +81,8 @@ def update_job(
     candidate: bytes | None = None,
     recovering: bool = False,
     recovered: bytes | None = None,
+    adapting: bool = False,
+    adapted: bytes | None = None,
 ) -> bool:
     with Session.begin() as db:
         upload = db.get(Upload, upload_id, with_for_update={"read": True})
@@ -92,6 +96,8 @@ def update_job(
                 storage.put(storage.candidate_key(upload.id), BytesIO(candidate), len(candidate))
             if recovered is not None:
                 storage.put(storage.recovery_key(upload.id), BytesIO(recovered), len(recovered), media_type="application/zip")
+            if adapted is not None:
+                storage.put(storage.adaptation_key(upload.id), BytesIO(adapted), len(adapted), media_type="application/zip")
             db.add(Report(job_id=job.id, schema_version=1, payload=result.model_dump(mode="json")))
             transition(job, "completed", "finished")
             event(db, job, "report_ready", "Compatibility report is available.")
@@ -109,6 +115,9 @@ def update_job(
         elif compiling:
             transition(job, "running", "checking_compilation")
             event(db, job, "checking_compilation", "Checking Java compilation in an isolated container.")
+        elif adapting:
+            transition(job, "running", "adapting_source")
+            event(db, job, "adapting_source", "Applying supported source changes in an isolated container.")
         else:
             job.stage = "checking_modrinth"
             job.updated_at = now()
@@ -135,6 +144,10 @@ def skipped_compile(detail: str) -> SourceCompileResult:
 def build_blocker(report: SourceCompatibilityReport) -> str | None:
     if not SOURCE_BUILD_ENABLED:
         return "Candidate builds are disabled on this installation."
+    return source_work_blocker(report)
+
+
+def source_work_blocker(report: SourceCompatibilityReport) -> str | None:
     release = report.official_release_lookup
     if release is not None:
         if release.status == "found":
@@ -172,6 +185,27 @@ def run(job_id: str, attempt: int) -> None:
                     return
                 release = lookup(claimed.project)
             result = build_source_report(claimed.input, analysis, release)
+            adapted = None
+            if claimed.adaptation_requested:
+                result.adaptation_detail = source_work_blocker(result)
+                if result.adaptation_detail is None:
+                    if not update_job(identifier, attempt, claimed.upload_id, adapting=True):
+                        return
+                    try:
+                        changes, proposed = adapt_source(data)
+                        if proposed is None:
+                            result.adaptation_detail = "The current rules found no supported changes."
+                        elif len(proposed) > UPLOAD_LIMIT:
+                            result.adaptation_detail = "The adapted ZIP exceeds this installation's upload limit."
+                        else:
+                            adapted = proposed
+                            result.adapted_source = AdaptedSource(
+                                size=len(adapted), sha256=sha256(adapted).hexdigest(), changes=changes.changes,
+                            )
+                            result.adaptation_detail = "Review the changed source before requesting a candidate build."
+                    except (InvalidArchive, OSError, ValueError, KeyError, RuntimeError) as error:
+                        log.warning("source_adaptation_unavailable job_id=%s error_type=%s", identifier, type(error).__name__)
+                        result.adaptation_detail = "The isolated source adaptation could not finish."
             if claimed.compile_requested:
                 if not update_job(identifier, attempt, claimed.upload_id, compiling=True):
                     return
@@ -204,7 +238,7 @@ def run(job_id: str, attempt: int) -> None:
                     except (InvalidArchive, OSError, ValueError, KeyError, RuntimeError) as error:
                         log.warning("candidate_build_unavailable job_id=%s error_type=%s", identifier, type(error).__name__)
                         result.build_detail = "The isolated builder could not finish. Try again or contact the operator."
-            update_job(identifier, attempt, claimed.upload_id, result=result, candidate=candidate)
+            update_job(identifier, attempt, claimed.upload_id, result=result, candidate=candidate, adapted=adapted)
             return
         metadata = inspect(data)
         if not update_job(identifier, attempt, claimed.upload_id):

@@ -52,6 +52,7 @@ def missing() -> ApiError:
 def intake(
     owner: UUID, filename: str, stream: BinaryIO, project: str | None, consent: bool, compile_requested: bool = False,
     build_requested: bool = False, recovery_requested: bool = False, *, derived_from: UUID | None = None,
+    adaptation_requested: bool = False,
 ) -> JobCreated:
     filename = re.sub(r"[\x00-\x1f\x7f]", "", filename.replace("\\", "/").rsplit("/", 1)[-1])[-255:]
     source_upload = filename.lower().endswith(".zip")
@@ -102,7 +103,10 @@ def intake(
             raise ApiError(409, "upload_expired", "The upload session expired.")
         upload.state = "ready"
         upload.expires_at = now() + timedelta(days=RETENTION_DAYS)
-        job = Job(owner_id=owner, upload_id=upload_id, project=project, hash_consent=consent, compile_requested=compile_requested, build_requested=build_requested, recovery_requested=recovery_requested)
+        job = Job(
+            owner_id=owner, upload_id=upload_id, project=project, hash_consent=consent, compile_requested=compile_requested,
+            build_requested=build_requested, recovery_requested=recovery_requested, adaptation_requested=adaptation_requested,
+        )
         db.add(job)
         db.flush()
         db.add(Outbox(job_id=job.id))
@@ -287,13 +291,14 @@ def analyze_recovered_source(job_id: UUID, owner: Owner) -> JobCreated:
     return intake(owner.id, filename, BytesIO(data), project, consent=False, derived_from=job_id)
 
 
-def completed_source(db, owner_id: UUID, job_id: UUID) -> tuple[Job, Upload]:
+def completed_source(db, owner_id: UUID, job_id: UUID) -> tuple[Job, Upload, Report]:
     job, upload = owned(db, owner_id, job_id)
     if not upload.filename.lower().endswith(".zip"):
         raise missing()
-    if job.status != "completed" or db.get(Report, job.id) is None:
+    stored = db.get(Report, job.id)
+    if job.status != "completed" or stored is None:
         raise ApiError(409, "report_unavailable", "Wait for a completed source analysis before reviewing this ZIP.")
-    return job, upload
+    return job, upload, stored
 
 
 @router.get("/inspections/{job_id}/source", response_class=Response, responses={
@@ -301,7 +306,7 @@ def completed_source(db, owner_id: UUID, job_id: UUID) -> tuple[Job, Upload]:
 })
 def download_source(job_id: UUID, owner: Owner) -> Response:
     with Session() as db:
-        _, upload = completed_source(db, owner.id, job_id)
+        _, upload, _ = completed_source(db, owner.id, job_id)
         key, size, digest = upload.object_key, upload.size, upload.sha256
     rate_limit("source-download", str(owner.id), 30)
     data = read_artifact(key, size, digest, UPLOAD_LIMIT, code="source_zip_unavailable", label="source ZIP")
@@ -314,20 +319,62 @@ def download_source(job_id: UUID, owner: Owner) -> Response:
 @router.post("/inspections/{job_id}/source/build", status_code=202, dependencies=[Depends(origin)])
 def build_reviewed_source(job_id: UUID, review: SourceBuildReview, owner: Owner) -> JobCreated:
     with Session() as db:
-        job, upload = completed_source(db, owner.id, job_id)
+        job, upload, stored = completed_source(db, owner.id, job_id)
         if not SOURCE_ANALYSIS_ENABLED or not SOURCE_BUILD_ENABLED:
             raise ApiError(503, "source_build_unavailable", "Candidate builds are unavailable on this installation.")
         if job.build_requested:
             raise ApiError(409, "build_already_requested", "Open the original source report to request another candidate.")
-        if upload.sha256 != review.source_sha256:
-            raise ApiError(409, "source_changed", "Reload the report and review the current source ZIP.")
+        adapted = SourceCompatibilityReport.model_validate(stored.payload).adapted_source if job.adaptation_requested else None
         filename, project = upload.filename, job.project
-        key, size = upload.object_key, upload.size
+        key, size, digest = upload.object_key, upload.size, upload.sha256
+        if adapted is not None:
+            key, size, digest = storage.adaptation_key(upload.id), adapted.size, adapted.sha256
+            suffix = "-adapted.zip"
+            filename = filename[:-4][:255 - len(suffix)] + suffix
+        if digest != review.source_sha256:
+            raise ApiError(409, "source_changed", "Reload the report and review the current source ZIP.")
     rate_limit("upload", str(owner.id), 10)
     data = read_artifact(
         key, size, review.source_sha256, UPLOAD_LIMIT, code="source_zip_unavailable", label="source ZIP",
     )
     return intake(owner.id, filename, BytesIO(data), project, consent=False, build_requested=True, derived_from=job_id)
+
+
+@router.post("/inspections/{job_id}/source/adapt", status_code=202, dependencies=[Depends(origin)])
+def request_source_adaptation(job_id: UUID, review: SourceBuildReview, owner: Owner) -> JobCreated:
+    with Session() as db:
+        job, upload, _ = completed_source(db, owner.id, job_id)
+        if not SOURCE_ANALYSIS_ENABLED:
+            raise ApiError(503, "source_analysis_unavailable", "Source ZIP analysis is unavailable on this installation.")
+        if job.adaptation_requested or job.build_requested:
+            raise ApiError(409, "source_review_required", "Open the original source report to request adaptation.")
+        if upload.sha256 != review.source_sha256:
+            raise ApiError(409, "source_changed", "Reload the report and review the current source ZIP.")
+        filename, project = upload.filename, job.project
+        key, size = upload.object_key, upload.size
+    rate_limit("upload", str(owner.id), 10)
+    data = read_artifact(key, size, review.source_sha256, UPLOAD_LIMIT, code="source_zip_unavailable", label="source ZIP")
+    suffix = "-adaptation.zip"
+    filename = filename[:-4][:255 - len(suffix)] + suffix
+    return intake(owner.id, filename, BytesIO(data), project, consent=False, adaptation_requested=True, derived_from=job_id)
+
+
+@router.get("/inspections/{job_id}/source/adapted", response_class=Response, responses={
+    200: {"content": {"application/zip": {"schema": {"type": "string", "format": "binary"}}}},
+})
+def download_adapted_source(job_id: UUID, owner: Owner) -> Response:
+    with Session() as db:
+        job, upload, stored = completed_source(db, owner.id, job_id)
+        adapted = SourceCompatibilityReport.model_validate(stored.payload).adapted_source if job.adaptation_requested else None
+        if adapted is None:
+            raise missing()
+        key = storage.adaptation_key(upload.id)
+    rate_limit("source-download", str(owner.id), 30)
+    data = read_artifact(key, adapted.size, adapted.sha256, UPLOAD_LIMIT, code="source_zip_unavailable", label="adapted source ZIP")
+    return Response(data, media_type="application/zip", headers={
+        "Content-Disposition": 'attachment; filename="modbackport-adapted-source.zip"',
+        "X-Content-Type-Options": "nosniff",
+    })
 
 
 def read_artifact(

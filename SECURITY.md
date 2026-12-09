@@ -36,6 +36,8 @@ An optional source compile check uses a separate disposable image with the fixed
 
 The local source adaptation command requires authorization and writes a new review ZIP from a bounded input. It parses source without loading classes or running build scripts. Review and build permissions apply to the revised ZIP.
 
+Dashboard adaptation requires an owner, a valid origin, permission confirmation and the original source digest. The worker runs the fixed Java parser in a disposable network-isolated container and publishes the revised ZIP under the same attempt and expiry checks as build artifacts. A candidate for the adapted source requires a new review of that exact ZIP. Deleting or expiring the adaptation inspection revokes access to its adapted ZIP and schedules object cleanup.
+
 ## Candidate build isolation
 
 Candidate builds are off by default. The trusted preparation image is the only build step that uses dependency repositories. Each reviewed ZIP is processed by a fresh networkless container with a non-root user, a read-only root, dropped capabilities, no host mounts or credentials, and limits on CPU, memory, processes, temporary storage, time and output. The build image has only the Java toolchain, staged dependencies, remapper and fixed builder. It does not invoke Gradle, uploaded scripts or annotation processors. Custom build hooks and bundled classes and JARs are blocked. The builder does not run the resulting mod.

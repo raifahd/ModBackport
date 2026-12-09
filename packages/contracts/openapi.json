@@ -575,6 +575,97 @@
         }
       }
     },
+    "/v1/inspections/{job_id}/source/adapt": {
+      "post": {
+        "summary": "Request Source Adaptation",
+        "operationId": "request_source_adaptation_v1_inspections__job_id__source_adapt_post",
+        "parameters": [
+          {
+            "name": "job_id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid",
+              "title": "Job Id"
+            }
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/SourceBuildReview"
+              }
+            }
+          }
+        },
+        "responses": {
+          "202": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/JobCreated"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/v1/inspections/{job_id}/source/adapted": {
+      "get": {
+        "summary": "Download Adapted Source",
+        "operationId": "download_adapted_source_v1_inspections__job_id__source_adapted_get",
+        "parameters": [
+          {
+            "name": "job_id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid",
+              "title": "Job Id"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/zip": {
+                "schema": {
+                  "type": "string",
+                  "format": "binary"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
     "/v1/inspections/{job_id}/game-test": {
       "post": {
         "summary": "Record Game Test",
@@ -880,6 +971,33 @@
           "created_at"
         ],
         "title": "Account"
+      },
+      "AdaptedSource": {
+        "properties": {
+          "changes": {
+            "items": {
+              "$ref": "#/components/schemas/SourceChange"
+            },
+            "type": "array",
+            "maxItems": 1000,
+            "title": "Changes"
+          },
+          "size": {
+            "type": "integer",
+            "title": "Size"
+          },
+          "sha256": {
+            "type": "string",
+            "title": "Sha256"
+          }
+        },
+        "type": "object",
+        "required": [
+          "changes",
+          "size",
+          "sha256"
+        ],
+        "title": "AdaptedSource"
       },
       "CandidateArtifact": {
         "properties": {
@@ -1892,6 +2010,36 @@
         ],
         "title": "SourceBuildReview"
       },
+      "SourceChange": {
+        "properties": {
+          "file": {
+            "type": "string",
+            "maxLength": 1024,
+            "title": "File"
+          },
+          "line": {
+            "type": "integer",
+            "minimum": 1.0,
+            "title": "Line"
+          },
+          "method": {
+            "type": "string",
+            "enum": [
+              "parse",
+              "withDefaultNamespace",
+              "fromNamespaceAndPath"
+            ],
+            "title": "Method"
+          }
+        },
+        "type": "object",
+        "required": [
+          "file",
+          "line",
+          "method"
+        ],
+        "title": "SourceChange"
+      },
       "SourceCompatibilityReport": {
         "properties": {
           "schema_version": {
@@ -1957,6 +2105,27 @@
               }
             ]
           },
+          "adaptation_detail": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Adaptation Detail"
+          },
+          "adapted_source": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/AdaptedSource"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
           "verification": {
             "$ref": "#/components/schemas/SourceVerification"
           },
@@ -1984,6 +2153,8 @@
           "compile_check",
           "build_detail",
           "candidate",
+          "adaptation_detail",
+          "adapted_source",
           "verification",
           "game_test_recorded_at"
         ],

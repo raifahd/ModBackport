@@ -316,6 +316,53 @@ versionRange = "[2,)"
         self.assertIn("(library_alpha, library_beta)", report["build_detail"])
         self.assertEqual(owner.get(f"inspections/{job_id}/candidate").status_code, 404)
 
+    @unittest.skipUnless(Path("/tmp/adaptation-fixture.jar").is_file(), "requires the adaptation fixture")
+    def test_private_source_adaptation_from_one_jar(self):
+        owner, outsider = self.client(), self.client()
+        self.register(owner)
+        self.register(outsider)
+        fixture = Path("/tmp/adaptation-fixture.jar").read_bytes()
+        created = owner.post("inspections", data={"recovery_approved": "true", "project": "other"},
+                             files={"jar": ("adaptation.jar", fixture)})
+        self.assertEqual(created.status_code, 202, created.text)
+        first = created.json()["id"]
+        self.assertEqual(self.wait(owner, first)["status"], "completed")
+        analysis = owner.post(f"inspections/{first}/recovered-source/analysis")
+        self.assertEqual(analysis.status_code, 202, analysis.text)
+        original = analysis.json()["id"]
+        self.assertEqual(self.wait(owner, original)["status"], "completed")
+        report = owner.get(f"inspections/{original}/report").json()
+        review = {"reviewed": True, "source_sha256": report["input_evidence"]["sha256"]}
+        path = f"inspections/{original}/source/adapt"
+        self.assertEqual(outsider.post(path, json=review).status_code, 404)
+        self.assertEqual(owner.post(path, json={**review, "reviewed": False}).status_code, 422)
+        self.assertEqual(owner.post(path, json={**review, "source_sha256": "0" * 64}).status_code, 409)
+        changed = owner.post(path, json=review)
+        self.assertEqual(changed.status_code, 202, changed.text)
+        changed_id = changed.json()["id"]
+        self.assertEqual(self.wait(owner, changed_id)["status"], "completed")
+        result = owner.get(f"inspections/{changed_id}/report").json()
+        adapted = result["adapted_source"]
+        self.assertIsNotNone(adapted, result.get("adaptation_detail"))
+        self.assertEqual([change["method"] for change in adapted["changes"]], ["fromNamespaceAndPath"])
+        artifact = f"inspections/{changed_id}/source/adapted"
+        self.assertEqual(outsider.get(artifact).status_code, 404)
+        downloaded = owner.get(artifact)
+        self.assertEqual(downloaded.status_code, 200)
+        self.assertEqual(sha256(downloaded.content).hexdigest(), adapted["sha256"])
+        build = f"inspections/{changed_id}/source/build"
+        self.assertEqual(owner.post(build, json=review).status_code, 409)
+        built = owner.post(build, json={**review, "source_sha256": adapted["sha256"]})
+        self.assertEqual(built.status_code, 202, built.text)
+        build_id = built.json()["id"]
+        self.assertEqual(self.wait(owner, build_id)["status"], "completed")
+        build_report = owner.get(f"inspections/{build_id}/report").json()
+        self.assertEqual(build_report["verification"], {"build": "passed", "game_test": "not_run"}, build_report.get("build_detail"))
+        self.assertEqual(owner.get(f"inspections/{build_id}/candidate").status_code, 200)
+        self.assertEqual(owner.delete(f"uploads/{changed.json()['upload_id']}").status_code, 202)
+        self.assertEqual(owner.get(artifact).status_code, 404)
+        self.assertEqual(owner.get(f"inspections/{original}/source").status_code, 200)
+
     @unittest.skipUnless(os.getenv("SOURCE_RECOVERY_ENABLED", "").lower() == "true", "source recovery is disabled")
     def test_private_jar_source_recovery(self):
         owner, outsider = self.client(), self.client()

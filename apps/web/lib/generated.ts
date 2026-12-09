@@ -226,6 +226,40 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/v1/inspections/{job_id}/source/adapt": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** Request Source Adaptation */
+        post: operations["request_source_adaptation_v1_inspections__job_id__source_adapt_post"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/v1/inspections/{job_id}/source/adapted": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** Download Adapted Source */
+        get: operations["download_adapted_source_v1_inspections__job_id__source_adapted_get"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/v1/inspections/{job_id}/game-test": {
         parameters: {
             query?: never;
@@ -363,6 +397,15 @@ export interface components {
              * Format: date-time
              */
             created_at: string;
+        };
+        /** AdaptedSource */
+        AdaptedSource: {
+            /** Changes */
+            changes: components["schemas"]["SourceChange"][];
+            /** Size */
+            size: number;
+            /** Sha256 */
+            sha256: string;
         };
         /** CandidateArtifact */
         CandidateArtifact: {
@@ -718,6 +761,18 @@ export interface components {
              */
             reviewed: true;
         };
+        /** SourceChange */
+        SourceChange: {
+            /** File */
+            file: string;
+            /** Line */
+            line: number;
+            /**
+             * Method
+             * @enum {string}
+             */
+            method: "parse" | "withDefaultNamespace" | "fromNamespaceAndPath";
+        };
         /** SourceCompatibilityReport */
         SourceCompatibilityReport: {
             /**
@@ -736,6 +791,9 @@ export interface components {
             /** Build Detail */
             build_detail: string | null;
             candidate: components["schemas"]["CandidateArtifact"] | null;
+            /** Adaptation Detail */
+            adaptation_detail: string | null;
+            adapted_source: components["schemas"]["AdaptedSource"] | null;
             verification: components["schemas"]["SourceVerification"];
             /** Game Test Recorded At */
             game_test_recorded_at: string | null;
@@ -1269,6 +1327,72 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["JobCreated"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    request_source_adaptation_v1_inspections__job_id__source_adapt_post: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                job_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["SourceBuildReview"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            202: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["JobCreated"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    download_adapted_source_v1_inspections__job_id__source_adapted_get: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                job_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/zip": string;
                 };
             };
             /** @description Validation Error */

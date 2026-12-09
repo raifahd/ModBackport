@@ -105,6 +105,8 @@ java -jar services/source-analysis/target/source-analysis.jar adapt --authorized
 
 This pass replaces selected calls to Minecraft’s newer `ResourceLocation` factories with the equivalent 1.17.1 constructors. It handles direct calls with string literals and an explicit import or fully qualified class name. Ambiguous names, calls that contain comments and unsupported calls stay for review. The command preserves the original ZIP and only writes an adapted ZIP when it applies a change. Review the revised source and run a Forge candidate build before testing it in the game.
 
+In the dashboard, open a completed source report and choose **Apply supported source changes** after confirming permission. Review the changed lines and **Download adapted source ZIP**. With candidate builds enabled, use **Build reviewed ZIP** from that report to build the adapted copy.
+
 ## Build a reviewed Forge candidate locally
 
 Prepare the trusted candidate builder image. Check the publisher’s official Minecraft 1.17.1 releases and confirm that you can build the reviewed source and that its required notices are included. Use a new output path in the private workspace.

@@ -3,10 +3,10 @@ import socket
 from typing import Literal
 
 from modcontracts.report import Metadata
-from modcontracts.source_report import SourceCompileResult, SourceScan
+from modcontracts.source_report import AdaptationResult, SourceCompileResult, SourceScan
 from .archive import INPUT_CAP, OUTPUT_CAP, InvalidArchive
 from .candidate_builder import CANDIDATE_CAP, build_result
-from .launcher import RECOVERY_CAP, RECOVERY_PATH, RECOVERY_TIMEOUT
+from .launcher import ADAPTATION_OUTPUT, RECOVERY_CAP, RECOVERY_PATH, RECOVERY_TIMEOUT
 
 
 def request_sandbox(
@@ -47,6 +47,18 @@ def inspect_source(data: bytes) -> SourceScan:
 
 def compile_source(data: bytes) -> SourceCompileResult:
     return SourceCompileResult.model_validate(request_analysis(data, marker=b"C")["compile_check"])
+
+
+def adapt_source(data: bytes) -> tuple[AdaptationResult, bytes | None]:
+    response = request_sandbox(data, marker=b"A", limit=ADAPTATION_OUTPUT)
+    header_size = int.from_bytes(response[:4], "big")
+    if not 0 < header_size <= OUTPUT_CAP or len(response) < 4 + header_size:
+        raise RuntimeError("adaptation_unavailable")
+    result = AdaptationResult.model_validate_json(response[4:4 + header_size])
+    output = response[4 + header_size:]
+    if bool(result.changes) != bool(output) or len(output) > INPUT_CAP or (output and not output.startswith(b"PK\x03\x04")):
+        raise RuntimeError("adaptation_invalid_output")
+    return result, output or None
 
 
 def build_candidate(data: bytes) -> tuple[Literal["passed", "not_run", "failed"], str, bytes | None]:

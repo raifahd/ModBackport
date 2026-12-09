@@ -35,6 +35,10 @@ def recovery_key(upload_id: UUID) -> str:
     return f"recovered-sources/{upload_id}.zip"
 
 
+def adaptation_key(upload_id: UUID) -> str:
+    return f"adapted-sources/{upload_id}.zip"
+
+
 def delete(key: str) -> None:
     client().delete_object(Bucket=BUCKET, Key=key)
 

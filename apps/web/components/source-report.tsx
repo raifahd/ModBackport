@@ -29,12 +29,13 @@ function Findings({ items, labels }: { items: Showing; labels: Record<string, st
   </li>)}</ul>;
 }
 
-export function SourceReportView({ jobId, report, comparisonOptions, onReport, onBuild }: {
+export function SourceReportView({ jobId, report, comparisonOptions, onReport, onBuild, onAdapt }: {
   jobId: string;
   report: SourceReport;
   comparisonOptions: Job[];
   onReport: (report: SourceReport) => void;
   onBuild?: (job: JobCreated) => void;
+  onAdapt?: (job: JobCreated) => void;
 }) {
   const [testStatus, setTestStatus] = useState(report.verification.game_test);
   const [savingTest, setSavingTest] = useState(false);
@@ -42,6 +43,28 @@ export function SourceReportView({ jobId, report, comparisonOptions, onReport, o
   const [reviewed, setReviewed] = useState(false);
   const [building, setBuilding] = useState(false);
   const [buildError, setBuildError] = useState("");
+  const [adaptationApproved, setAdaptationApproved] = useState(false);
+  const [adapting, setAdapting] = useState(false);
+  const [adaptationError, setAdaptationError] = useState("");
+  const adapted = report.adapted_source;
+
+  async function requestAdaptation(event: FormEvent<HTMLFormElement>) {
+    event.preventDefault();
+    if (!onAdapt || !adaptationApproved || adapting) return;
+    setAdapting(true);
+    setAdaptationError("");
+    try {
+      onAdapt(await api<JobCreated>(`/inspections/${jobId}/source/adapt`, {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ reviewed: true, source_sha256: report.input_evidence.sha256 }),
+      }));
+    } catch (error) {
+      setAdaptationError(message(error));
+    } finally {
+      setAdapting(false);
+    }
+  }
 
   async function requestBuild(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
@@ -52,7 +75,7 @@ export function SourceReportView({ jobId, report, comparisonOptions, onReport, o
       onBuild(await api<JobCreated>(`/inspections/${jobId}/source/build`, {
         method: "POST",
         headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ reviewed: true, source_sha256: report.input_evidence.sha256 }),
+        body: JSON.stringify({ reviewed: true, source_sha256: adapted?.sha256 ?? report.input_evidence.sha256 }),
       }));
     } catch (error) {
       setBuildError(message(error));
@@ -80,8 +103,10 @@ export function SourceReportView({ jobId, report, comparisonOptions, onReport, o
   }
 
   const analysis = report.source_analysis;
+  const releaseAllowsWork = !report.official_release_lookup || report.official_release_lookup.status === "not_found_on_modrinth";
   const canRequestBuild = onBuild && !report.build_detail && report.verification.build === "not_run"
-    && (!report.official_release_lookup || report.official_release_lookup.status === "not_found_on_modrinth");
+    && releaseAllowsWork;
+  const canAdapt = onAdapt && !report.adaptation_detail && !report.build_detail && releaseAllowsWork;
   const readiness = analysis.findings.filter((finding) => Object.hasOwn(readinessText, finding.code));
   const projectDetails = analysis.findings.filter((finding) => Object.hasOwn(projectText, finding.code));
   const codeFindings = analysis.findings.filter((finding) =>
@@ -99,6 +124,25 @@ export function SourceReportView({ jobId, report, comparisonOptions, onReport, o
       <div><Button variant="secondary" onClick={() => downloadChecklist(report)}>Download checklist</Button></div>
     </section>
     <ReleaseCheck lookup={report.official_release_lookup} />
+    {(canAdapt || report.adaptation_detail) && <section className="stack">
+      <h3>Source changes for Forge 1.17.1</h3>
+      {canAdapt && <form className="form" onSubmit={requestAdaptation}>
+        <label className="check">
+          <input type="checkbox" checked={adaptationApproved} disabled={adapting} onChange={(event) => setAdaptationApproved(event.target.checked)} />
+          I have permission to adapt this source and have checked for official Forge 1.17.1 releases.
+        </label>
+        <div><Button disabled={!adaptationApproved || adapting}>{adapting ? "Starting adaptation…" : "Apply supported source changes"}</Button></div>
+        {adaptationError && <p className="alert" role="alert">{adaptationError}</p>}
+      </form>}
+      {report.adaptation_detail && <p>{report.adaptation_detail}</p>}
+      {adapted && <>
+        <details open><summary>{adapted.changes.length} supported {adapted.changes.length === 1 ? "change" : "changes"}</summary>
+          <ul>{adapted.changes.map((change, index) => <li key={index}><code>{change.file}:{change.line}</code> · {change.method}</li>)}</ul>
+        </details>
+        <div><a className={buttonClass()} href={`/api/v1/inspections/${jobId}/source/adapted`} download>Download adapted source ZIP</a></div>
+        <p className="muted">The analysis below describes the original source. Building checks the adapted ZIP.</p>
+      </>}
+    </section>}
     {report.build_detail && !report.official_release_lookup && <p className="muted">You confirmed checking the publisher’s releases when you requested this build.</p>}
     <CompareSource revised={report} options={comparisonOptions} />
     {report.compile_check && <section>
@@ -118,7 +162,7 @@ export function SourceReportView({ jobId, report, comparisonOptions, onReport, o
       <p>Build <strong>{report.verification.build.replaceAll("_", " ")}</strong>{report.build_detail && <> · {report.build_detail}</>}</p>
       <p aria-live="polite">Game test <strong>{report.verification.game_test.replaceAll("_", " ")}</strong></p>
       {canRequestBuild && <form className="form" onSubmit={requestBuild}>
-        <div><a className={buttonClass()} href={`/api/v1/inspections/${jobId}/source`} download>Download source ZIP for review</a></div>
+        {!adapted && <div><a className={buttonClass()} href={`/api/v1/inspections/${jobId}/source`} download>Download source ZIP for review</a></div>}
         <p className="muted">Build this ZIP as it is. If you edit the source, upload the updated ZIP instead.</p>
         <label className="check">
           <input type="checkbox" checked={reviewed} disabled={building} onChange={(event) => setReviewed(event.target.checked)} />

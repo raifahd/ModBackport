@@ -192,7 +192,7 @@ jobs:
           docker build --platform linux/amd64 -f services/worker/SourceRecovery.Dockerfile -t modbackport-source-recovery:local .
           python3 -m processor.source_recovery --authorized "$RUNNER_TEMP/recovery-fixture.jar" "$RUNNER_TEMP/recovery-fixture.zip"
           python3 tests/verify_recovery.py "$RUNNER_TEMP/recovery-fixture.zip"
-          python3 tests/verify_adaptation.py "$RUNNER_TEMP/modbackport-source-analysis/source-analysis.jar"
+          python3 tests/verify_adaptation.py "$RUNNER_TEMP/modbackport-source-analysis/source-analysis.jar" "$RUNNER_TEMP/adaptation-fixture.jar"
       - name: Check source analysis with the real Forge target index
         run: |
           docker run --rm --network none \
@@ -237,11 +237,13 @@ jobs:
           docker compose --profile image-only build parser-image
           docker compose up -d --build --wait --wait-timeout 180 api worker dispatcher mock-modrinth web
           docker compose --profile test run --rm --volume "$RUNNER_TEMP/recovery-fixture.jar:/tmp/recovery-fixture.jar:ro" \
+            --volume "$RUNNER_TEMP/adaptation-fixture.jar:/tmp/adaptation-fixture.jar:ro" \
             --entrypoint python integration -m unittest -v \
               integration.test_workflow.Workflow.test_private_source_zip_workflow \
               integration.test_workflow.Workflow.test_private_source_java_compile_check \
               integration.test_workflow.Workflow.test_private_candidate_build_and_download \
-              integration.test_workflow.Workflow.test_private_jar_source_recovery
+              integration.test_workflow.Workflow.test_private_jar_source_recovery \
+              integration.test_workflow.Workflow.test_private_source_adaptation_from_one_jar
       - uses: actions/setup-node@v7
         with:
           node-version: '24.16.0'
@@ -277,6 +279,7 @@ jobs:
               }))
           PYTHON
           cp "$RUNNER_TEMP/recovery-fixture.jar" "$SOURCE_TEST_FIXTURE/recovery.jar"
+          cp "$RUNNER_TEMP/adaptation-fixture.jar" "$SOURCE_TEST_FIXTURE/adaptation.jar"
           docker pull "$PLAYWRIGHT_IMAGE"
           docker run --rm --init --network host --shm-size 1g \
             --user "$(id -u):$(id -g)" --env HOME=/tmp --env CI=true \

@@ -56,7 +56,7 @@ public final class AdaptationProbe {
     return original
 
 
-def verify(analyzer: Path) -> None:
+def verify(analyzer: Path, fixture_output: Path | None = None) -> None:
     with TemporaryDirectory() as scratch:
         root = Path(scratch)
         original = original_fixture(root)
@@ -84,9 +84,12 @@ def verify(analyzer: Path) -> None:
             contents = jar.read("example/AdaptationProbe.class")
             assert contents[:8] == bytes.fromhex("cafebabe0000003c")
             assert b"<init>" in contents and b"fromNamespaceAndPath" not in contents
+        if fixture_output is not None:
+            with fixture_output.open("xb") as destination:
+                destination.write(original.read_bytes())
     print("Recovered fixture failed before the rewrite and built a Forge 1.17.1 Java 16 candidate after it.")
     print("Game test not run.")
 
 
 if __name__ == "__main__":
-    verify(Path(sys.argv[1]).resolve())
+    verify(Path(sys.argv[1]).resolve(), Path(sys.argv[2]) if len(sys.argv) == 3 else None)

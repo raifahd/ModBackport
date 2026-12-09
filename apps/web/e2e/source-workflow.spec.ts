@@ -1,4 +1,5 @@
 import { randomUUID } from "node:crypto";
+import { existsSync } from "node:fs";
 import { expect, test } from "@playwright/test";
 
 const fixtures = process.env.SOURCE_TEST_FIXTURE;
@@ -130,4 +131,35 @@ test("recover, analyze, and build from one approved JAR upload", async ({ page }
     expect(await jar.failure()).toBeNull();
     await expect(page.locator("p").filter({ hasText: /^Game test not run$/ })).toBeVisible();
   }
+});
+
+test("review automatic source changes and build from one JAR upload", async ({ page }) => {
+  const fixture = `${fixtures}/adaptation.jar`;
+  test.skip(!fixtures || !existsSync(fixture) || process.env.SOURCE_BUILD_ENABLED !== "true", "requires the Forge adaptation fixture");
+  test.setTimeout(150_000);
+  await page.goto("/register");
+  await page.getByLabel("Email address").fill(`${randomUUID()}@example.com`);
+  await page.getByLabel("Password").fill("a long browser test passphrase");
+  await page.getByRole("button", { name: "Create account" }).click();
+  await page.getByLabel("Mod JAR").setInputFiles(fixture);
+  await page.getByLabel("Modrinth project", { exact: false }).fill("other");
+  await page.getByLabel(/I have permission to recover source/).check();
+  await page.getByRole("button", { name: "Inspect and recover source" }).click();
+  const analyze = page.getByRole("button", { name: "Analyze recovered source" });
+  await expect(analyze).toBeVisible({ timeout: 65_000 });
+  await analyze.click();
+  const adapt = page.getByRole("button", { name: "Apply supported source changes" });
+  await expect(adapt).toBeDisabled({ timeout: 65_000 });
+  await page.getByLabel(/I have permission to adapt this source/).check();
+  await adapt.click();
+  const adapted = page.getByRole("link", { name: "Download adapted source ZIP" });
+  await expect(adapted).toBeVisible({ timeout: 65_000 });
+  const nextDownload = page.waitForEvent("download");
+  await adapted.click();
+  expect((await nextDownload).suggestedFilename()).toBe("modbackport-adapted-source.zip");
+  await expect(page.getByText("1 supported change", { exact: true })).toBeVisible();
+  await page.getByLabel(/I reviewed this ZIP, included required licence notices/).check();
+  await page.getByRole("button", { name: "Build reviewed ZIP" }).click();
+  await expect(page.getByRole("link", { name: "Download candidate JAR" })).toBeVisible({ timeout: 65_000 });
+  await expect(page.locator("p").filter({ hasText: /^Game test not run$/ })).toBeVisible();
 });

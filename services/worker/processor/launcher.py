@@ -12,6 +12,7 @@ from uuid import uuid4
 LIMIT = 32 * 1024 * 1024
 OUTPUT = 1024 * 1024
 BUILD_OUTPUT = 16 * 1024 * 1024 + 1
+ADAPTATION_OUTPUT = LIMIT + OUTPUT + 4
 RECOVERY_CAP = 16 * 1024 * 1024
 RECOVERY_TIMEOUT = 250
 PATH = "/ipc/parser.sock"
@@ -20,15 +21,22 @@ RECOVERY_ENABLED = os.environ.get("SOURCE_RECOVERY_ENABLED", "false").lower() ==
 SOURCE_ENABLED = os.environ.get("SOURCE_ANALYSIS_ENABLED", "false").lower() == "true"
 COMPILE_ENABLED = SOURCE_ENABLED and os.environ.get("SOURCE_COMPILE_ENABLED", "false").lower() == "true"
 BUILD_ENABLED = SOURCE_ENABLED and os.environ.get("SOURCE_BUILD_ENABLED", "false").lower() == "true"
-ParserMode = Literal["jar", "source", "compile", "build"]
+ParserMode = Literal["jar", "source", "compile", "build", "adapt"]
 LABEL = "com.modbackport.parser=" + os.environ.get("COMPOSE_PROJECT", "modbackport")
 
 
 def run_parser(data: bytes, *, mode: ParserMode = "jar") -> bytes:
-    if not {"jar": True, "source": SOURCE_ENABLED, "compile": COMPILE_ENABLED, "build": BUILD_ENABLED}[mode]:
+    if not {"jar": True, "source": SOURCE_ENABLED, "compile": COMPILE_ENABLED, "build": BUILD_ENABLED, "adapt": SOURCE_ENABLED}[mode]:
         raise RuntimeError("parser_unavailable")
     if mode == "build":
         return run_candidate(data)
+    if mode == "adapt":
+        return run_container(data, [
+            "--memory=768m", "--memory-swap=768m", "--cpus=1.5", "--pids-limit=48",
+            "--tmpfs=/tmp:rw,nosuid,nodev,noexec,size=80m,mode=1777", "--entrypoint=java",
+            "modbackport-source-parser:local", "-Xmx480m", "-XX:ActiveProcessorCount=2",
+            "-jar", "/parser/source-analysis.jar", "adapt-stdin",
+        ], timeout=45, output_limit=ADAPTATION_OUTPUT)
     if mode == "compile":
         command = [
             "--memory=768m", "--memory-swap=768m", "--cpus=1.5", "--pids-limit=48",
@@ -126,7 +134,7 @@ def handle(connection: socket.socket) -> None:
     connection.settimeout(8)
     with connection.makefile("rb") as request:
         marker = request.read(1)
-        modes: dict[bytes, ParserMode] = {b"S": "source", b"C": "compile", b"B": "build"}
+        modes: dict[bytes, ParserMode] = {b"S": "source", b"C": "compile", b"B": "build", b"A": "adapt"}
         mode = modes.get(marker, "jar")
         prefix = marker if mode == "jar" else b""
         data = prefix + request.read(LIMIT + 1 - len(prefix))
